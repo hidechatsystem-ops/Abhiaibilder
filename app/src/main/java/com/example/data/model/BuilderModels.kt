@@ -112,10 +112,10 @@ enum class ProviderConnectionStatus(val label: String) {
 
 enum class AppTab(val label: String) {
     CHAT("Chat"),
-    TRACE("Trace"),
+    CODING("Coding"),
     CODE("Code"),
     PREVIEW("Browser"),
-    ENV("ENV")
+    PUBLISH("Publish")
 }
 
 enum class GeminiModelOption(val modelId: String, val label: String, val hint: String) {

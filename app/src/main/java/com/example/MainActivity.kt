@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
@@ -44,9 +46,10 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -96,7 +99,6 @@ import com.example.data.model.ProjectStatus
 import com.example.data.model.UiState
 import com.example.data.preview.HtmlLabStore
 import com.example.data.remote.ProjectRepository
-import com.example.data.security.MultiAgentConfigStore
 import com.example.data.security.RouterConfigStore
 import com.example.data.security.SecretVault
 import com.example.ui.auth.AuthScreen
@@ -107,14 +109,15 @@ import com.example.ui.components.ApiRouterDialog
 import com.example.ui.components.ConfirmProjectTypeSwitchDialog
 import com.example.ui.components.GlowingHtmlLabIcon
 import com.example.ui.components.ProjectHistorySheet
-import com.example.ui.components.RunConfirmationDialog
+import com.example.ui.components.ReadyAppBottomSheet
 import com.example.ui.components.SideNavDrawerContent
-import com.example.ui.screens.AgentTraceScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.CodeEditorScreen
 import com.example.ui.screens.EnvKeysScreen
 import com.example.ui.screens.HtmlCodeLabScreen
+import com.example.ui.screens.LiveCodingScreen
 import com.example.ui.screens.PreviewScreen
+import com.example.ui.screens.PublishScreen
 import com.example.ui.theme.AbhiAiBuilderTheme
 import com.example.ui.theme.BorderHairline
 import com.example.ui.theme.BrandViolet
@@ -183,14 +186,12 @@ private fun AbhiAppRoot() {
                         val db = FirebaseFirestore.getInstance(dbId)
                         val vault = SecretVault(app)
                         val routerStore = RouterConfigStore(app, vault)
-                        val maStore = MultiAgentConfigStore(app)
                         val htmlLabStore = HtmlLabStore(app)
                         BuilderViewModel(
                             repository = ProjectRepository(db),
                             secretVault = vault,
                             routerConfigStore = routerStore,
                             currentUserId = user.uid,
-                            multiAgentConfigStore = maStore,
                             htmlLabStore = htmlLabStore
                         )
                     }
@@ -224,14 +225,9 @@ private fun BuilderWorkspace(
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val versions by viewModel.versions.collectAsStateWithLifecycle()
     val envKeys by viewModel.envKeys.collectAsStateWithLifecycle()
-    val traceSteps by viewModel.traceSteps.collectAsStateWithLifecycle()
     val promptDraft by viewModel.promptDraft.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val isAgentRunning by viewModel.isAgentRunning.collectAsStateWithLifecycle()
-    val isAgentPaused by viewModel.isAgentPaused.collectAsStateWithLifecycle()
-    val agentBanner by viewModel.agentBanner.collectAsStateWithLifecycle()
-    val streamingLog by viewModel.streamingLog.collectAsStateWithLifecycle()
-    val agentError by viewModel.agentError.collectAsStateWithLifecycle()
     val selectedFilePath by viewModel.selectedFilePath.collectAsStateWithLifecycle()
     val previewWidthMode by viewModel.previewWidthMode.collectAsStateWithLifecycle()
     val previewRefreshKey by viewModel.previewRefreshKey.collectAsStateWithLifecycle()
@@ -245,21 +241,21 @@ private fun BuilderWorkspace(
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val isDeletingAccount by viewModel.isDeletingAccount.collectAsStateWithLifecycle()
     val deleteAccountError by viewModel.deleteAccountError.collectAsStateWithLifecycle()
-    val multiAgentSettings by viewModel.multiAgentSettings.collectAsStateWithLifecycle()
-    val availableModels by viewModel.availableModels.collectAsStateWithLifecycle()
-    val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
-    val modelDiscoveryMessage by viewModel.modelDiscoveryMessage.collectAsStateWithLifecycle()
-    val lastClassification by viewModel.lastClassification.collectAsStateWithLifecycle()
-    val lastResearchReport by viewModel.lastResearchReport.collectAsStateWithLifecycle()
-    val lastComparisonReport by viewModel.lastComparisonReport.collectAsStateWithLifecycle()
-    val pendingRunConfirmation by viewModel.pendingRunConfirmation.collectAsStateWithLifecycle()
+    val liveCodingState by viewModel.liveCodingState.collectAsStateWithLifecycle()
+    val showReadySheet by viewModel.showReadySheet.collectAsStateWithLifecycle()
     val isHtmlLabOpen by viewModel.isHtmlLabOpen.collectAsStateWithLifecycle()
+    val isEnvOpen by viewModel.isEnvOpen.collectAsStateWithLifecycle()
+    val publishState by viewModel.publishState.collectAsStateWithLifecycle()
+    val validationIssues by viewModel.validationIssues.collectAsStateWithLifecycle()
     val htmlLabCode by viewModel.htmlLabCode.collectAsStateWithLifecycle()
     val htmlLabLastSavedMs by viewModel.htmlLabLastSavedMs.collectAsStateWithLifecycle()
     val htmlLabVersions by viewModel.htmlLabVersions.collectAsStateWithLifecycle()
     val htmlLabAiProposal by viewModel.htmlLabAiProposal.collectAsStateWithLifecycle()
     val selectedProjectType by viewModel.selectedProjectType.collectAsStateWithLifecycle()
     val pendingProjectTypeSwitch by viewModel.pendingProjectTypeSwitch.collectAsStateWithLifecycle()
+    val normalChatMessages by viewModel.normalChatMessages.collectAsStateWithLifecycle()
+    val isNormalChatTyping by viewModel.isNormalChatTyping.collectAsStateWithLifecycle()
+    val editedImages by viewModel.editedImages.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
@@ -307,10 +303,11 @@ private fun BuilderWorkspace(
         viewModel.clearSnackbar()
     }
 
-    BackHandler(enabled = drawerState.isOpen || isHtmlLabOpen || activeTab != AppTab.CHAT) {
+    BackHandler(enabled = drawerState.isOpen || isHtmlLabOpen || isEnvOpen || activeTab != AppTab.CHAT) {
         when {
             drawerState.isOpen -> scope.launch { drawerState.close() }
             isHtmlLabOpen -> viewModel.closeHtmlLab()
+            isEnvOpen -> viewModel.closeEnv()
             else -> viewModel.selectTab(AppTab.CHAT)
         }
     }
@@ -322,13 +319,18 @@ private fun BuilderWorkspace(
             SideNavDrawerContent(
                 activeTab = activeTab,
                 isHtmlLabOpen = isHtmlLabOpen,
+                isEnvOpen = isEnvOpen,
                 missingEnvCount = missingEnvCount,
                 onSelectTab = { tab ->
                     viewModel.closeHtmlLab()
+                    viewModel.closeEnv()
                     viewModel.selectTab(tab)
                 },
                 onOpenHtmlLab = {
                     viewModel.openHtmlLab()
+                },
+                onOpenEnv = {
+                    viewModel.openEnv()
                 },
                 onCloseDrawer = {
                     scope.launch { drawerState.close() }
@@ -459,15 +461,18 @@ private fun BuilderWorkspace(
                             windowInsets = WindowInsets.navigationBars
                         ) {
                             AppTab.entries.forEach { tab ->
-                                val selected = activeTab == tab
+                                val selected = !isEnvOpen && activeTab == tab
                                 val icon = tabIcon(tab, selected)
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { viewModel.selectTab(tab) },
+                                    onClick = {
+                                        viewModel.closeEnv()
+                                        viewModel.selectTab(tab)
+                                    },
                                     icon = {
                                         Box {
                                             Icon(icon, contentDescription = tab.label)
-                                            if (tab == AppTab.ENV && missingEnvCount > 0) {
+                                            if (tab == AppTab.PUBLISH && missingEnvCount > 0) {
                                                 Box(
                                                     modifier = Modifier
                                                         .size(8.dp)
@@ -476,7 +481,7 @@ private fun BuilderWorkspace(
                                                         .align(Alignment.TopEnd)
                                                 )
                                             }
-                                            if (tab == AppTab.TRACE && isAgentRunning) {
+                                            if (tab == AppTab.CODING && isAgentRunning) {
                                                 Box(
                                                     modifier = Modifier
                                                         .size(8.dp)
@@ -510,11 +515,12 @@ private fun BuilderWorkspace(
                     ) {
                         Spacer(Modifier.height(12.dp))
                         AppTab.entries.forEach { tab ->
-                            val selected = !isHtmlLabOpen && activeTab == tab
+                            val selected = !isHtmlLabOpen && !isEnvOpen && activeTab == tab
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = {
                                     viewModel.closeHtmlLab()
+                                    viewModel.closeEnv()
                                     viewModel.selectTab(tab)
                                 },
                                 icon = { Icon(tabIcon(tab, selected), contentDescription = tab.label) },
@@ -581,89 +587,140 @@ private fun BuilderWorkspace(
                             }
                         }
                         is UiState.Success -> {
-                            when (activeTab) {
-                                AppTab.CHAT -> ChatScreen(
-                                    activeProject = activeProject,
-                                    messages = messages,
-                                    promptDraft = promptDraft,
-                                    attachments = attachments,
-                                    isAgentRunning = isAgentRunning,
-                                    providerLabel = "${usageStats.activeProviderLabel} • ${usageStats.selectedModelLabel}",
-                                    onPromptChange = viewModel::updatePromptDraft,
-                                    onSend = { viewModel.submitPrompt() },
-                                    onAttachUri = { uri -> viewModel.addAttachment(context, uri) },
-                                    onRemoveAttachment = viewModel::removeAttachment,
-                                    onOpenTrace = { viewModel.selectTab(AppTab.TRACE) },
-                                    selectedProjectType = selectedProjectType,
-                                    onSelectProjectType = viewModel::requestProjectTypeChange,
-                                    hasProjectHtml = hasProjectHtml,
-                                    onSendToHtmlLab = { viewModel.sendHtmlToLab("") }
-                                )
-                                AppTab.TRACE -> AgentTraceScreen(
-                                    traceSteps = traceSteps,
-                                    projectStatus = activeProject?.statusEnum ?: ProjectStatus.DRAFT,
-                                    hasRestorableVersion = versions.isNotEmpty(),
-                                    isRunning = isAgentRunning,
-                                    isPaused = isAgentPaused,
-                                    bannerText = agentBanner,
-                                    streamingLog = streamingLog,
-                                    agentError = agentError,
-                                    missingEnvCount = missingEnvCount,
-                                    lastClassification = lastClassification,
-                                    lastResearchReport = lastResearchReport,
-                                    lastComparisonReport = lastComparisonReport,
-                                    onPauseToggle = viewModel::togglePauseAgent,
-                                    onCancel = viewModel::cancelAgent,
-                                    onRetry = viewModel::retryLastPrompt,
-                                    onRecoverProject = viewModel::recoverLatestVersion,
-                                    onExportZip = { launchZipExport() },
-                                    onOpenCode = { viewModel.selectTab(AppTab.CODE) },
-                                    onOpenPreview = { viewModel.selectTab(AppTab.PREVIEW) },
-                                    onOpenEnv = { viewModel.selectTab(AppTab.ENV) },
-                                    onOpenChat = { viewModel.selectTab(AppTab.CHAT) }
-                                )
-                                AppTab.CODE -> CodeEditorScreen(
-                                    files = files,
-                                    selectedFilePath = selectedFilePath,
-                                    aiActionOutput = aiActionOutput,
-                                    onSelectFile = viewModel::selectFile,
-                                    onSaveFile = viewModel::saveEditedFile,
-                                    onExplainCode = viewModel::explainCodeWithAi,
-                                    onDebugCode = viewModel::debugCodeWithAi,
-                                    onAiEditCode = viewModel::editCodeWithAi,
-                                    onDismissAiOutput = viewModel::dismissAiActionOutput,
-                                    onDownloadFile = viewModel::saveSingleFile,
-                                    onCopiedMessage = viewModel::showMessage,
-                                    onOpenChat = { viewModel.selectTab(AppTab.CHAT) }
-                                )
-                                AppTab.PREVIEW -> PreviewScreen(
-                                    project = activeProject,
-                                    files = files,
-                                    widthMode = previewWidthMode,
-                                    refreshKey = previewRefreshKey,
-                                    consoleLogs = consoleLogs,
-                                    secretValuesToRedact = previewSecretsToRedact,
-                                    onWidthModeChange = viewModel::setPreviewWidthMode,
-                                    onRefresh = viewModel::refreshPreview,
-                                    onConsoleLog = viewModel::appendConsoleLog,
-                                    onClearConsole = viewModel::clearConsoleLogs,
-                                    onSaveProjectFile = viewModel::saveEditedFile,
-                                    onSendHtmlToLab = { html -> viewModel.sendHtmlToLab(html) },
-                                    onShowMessage = viewModel::showMessage,
-                                    onExportZip = { launchZipExport() },
-                                    onOpenCode = { viewModel.selectTab(AppTab.CODE) },
-                                    onOpenChat = { viewModel.selectTab(AppTab.CHAT) }
-                                )
-                                AppTab.ENV -> EnvKeysScreen(
-                                    project = activeProject,
-                                    envKeys = envKeys,
-                                    onSaveSecret = viewModel::saveEnvSecret,
-                                    onRemoveSecret = viewModel::removeEnvSecret,
-                                    onDeleteKey = viewModel::deleteEnvKeyEntry,
-                                    onAddCustomKey = viewModel::addCustomEnvKey,
-                                    onExportEnvExample = viewModel::exportEnvExample,
-                                    onCopiedMessage = viewModel::showMessage
-                                )
+                            if (isEnvOpen) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    Surface(
+                                        color = CanvasWhite,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, BorderHairline)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(
+                                                onClick = viewModel::closeEnv,
+                                                modifier = Modifier.testTag("env_back_button")
+                                            ) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Outlined.ArrowBack,
+                                                    contentDescription = "Back from ENV & API Keys"
+                                                )
+                                            }
+                                            Text(
+                                                text = "ENV & API Keys",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        EnvKeysScreen(
+                                            project = activeProject,
+                                            envKeys = envKeys,
+                                            onSaveSecret = viewModel::saveEnvSecret,
+                                            onRemoveSecret = viewModel::removeEnvSecret,
+                                            onDeleteKey = viewModel::deleteEnvKeyEntry,
+                                            onAddCustomKey = viewModel::addCustomEnvKey,
+                                            onExportEnvExample = viewModel::exportEnvExample,
+                                            onCopiedMessage = viewModel::showMessage
+                                        )
+                                    }
+                                }
+                            } else {
+                                Crossfade(
+                                    targetState = activeTab,
+                                    animationSpec = tween(durationMillis = 180),
+                                    label = "tab_crossfade"
+                                ) { tab ->
+                                    when (tab) {
+                                        AppTab.CHAT -> ChatScreen(
+                                            activeProject = activeProject,
+                                            messages = messages,
+                                            promptDraft = promptDraft,
+                                            attachments = attachments,
+                                            isAgentRunning = isAgentRunning,
+                                            providerLabel = "${usageStats.activeProviderLabel} • ${usageStats.selectedModelLabel}",
+                                            onPromptChange = viewModel::updatePromptDraft,
+                                            onSend = { viewModel.submitPrompt() },
+                                            onAttachUri = { uri -> viewModel.addAttachment(context, uri) },
+                                            onRemoveAttachment = viewModel::removeAttachment,
+                                            onOpenTrace = { viewModel.selectTab(AppTab.CODING) },
+                                            selectedProjectType = selectedProjectType,
+                                            onSelectProjectType = viewModel::requestProjectTypeChange,
+                                            hasProjectHtml = hasProjectHtml,
+                                            onSendToHtmlLab = { viewModel.sendHtmlToLab("") },
+                                            normalChatMessages = normalChatMessages,
+                                            isNormalChatTyping = isNormalChatTyping,
+                                            editedImages = editedImages,
+                                            onSaveEditedImage = viewModel::saveEditedImage
+                                        )
+                                        AppTab.CODING -> LiveCodingScreen(
+                                            state = liveCodingState,
+                                            onStop = viewModel::cancelAgent,
+                                            onRetry = { viewModel.retryLastPrompt() },
+                                            onOpenCode = { viewModel.selectTab(AppTab.CODE) },
+                                            onOpenPreview = { viewModel.selectTab(AppTab.PREVIEW) },
+                                            onOpenChat = { viewModel.selectTab(AppTab.CHAT) },
+                                            onExportZip = { launchZipExport() }
+                                        )
+                                        AppTab.CODE -> CodeEditorScreen(
+                                            files = files,
+                                            selectedFilePath = selectedFilePath,
+                                            aiActionOutput = aiActionOutput,
+                                            onSelectFile = viewModel::selectFile,
+                                            onSaveFile = viewModel::saveEditedFile,
+                                            onExplainCode = viewModel::explainCodeWithAi,
+                                            onDebugCode = viewModel::debugCodeWithAi,
+                                            onAiEditCode = viewModel::editCodeWithAi,
+                                            onDismissAiOutput = viewModel::dismissAiActionOutput,
+                                            onDownloadFile = viewModel::saveSingleFile,
+                                            onCopiedMessage = viewModel::showMessage,
+                                            onOpenChat = { viewModel.selectTab(AppTab.CHAT) }
+                                        )
+                                        AppTab.PREVIEW -> PreviewScreen(
+                                            project = activeProject,
+                                            files = files,
+                                            widthMode = previewWidthMode,
+                                            refreshKey = previewRefreshKey,
+                                            consoleLogs = consoleLogs,
+                                            secretValuesToRedact = previewSecretsToRedact,
+                                            onWidthModeChange = viewModel::setPreviewWidthMode,
+                                            onRefresh = viewModel::refreshPreview,
+                                            onConsoleLog = viewModel::appendConsoleLog,
+                                            onClearConsole = viewModel::clearConsoleLogs,
+                                            onSaveProjectFile = viewModel::saveEditedFile,
+                                            onSendHtmlToLab = { html -> viewModel.sendHtmlToLab(html) },
+                                            onShowMessage = viewModel::showMessage,
+                                            onExportZip = { launchZipExport() },
+                                            onOpenCode = { viewModel.selectTab(AppTab.CODE) },
+                                            onOpenChat = { viewModel.selectTab(AppTab.CHAT) }
+                                        )
+                                        AppTab.PUBLISH -> PublishScreen(
+                                            project = activeProject,
+                                            files = files,
+                                            validationIssues = validationIssues,
+                                            missingEnvCount = missingEnvCount,
+                                            publishState = publishState,
+                                            isZipExporting = zipState.active,
+                                            onExportZip = { launchZipExport() },
+                                            onExportStandaloneHtml = viewModel::exportStandaloneHtml,
+                                            onPublishToWebhook = viewModel::publishToWebhook,
+                                            onClearPublishState = viewModel::clearPublishState,
+                                            onOpenEnvKeys = viewModel::openEnv,
+                                            onOpenPreview = { viewModel.selectTab(AppTab.PREVIEW) },
+                                            onOpenCode = { viewModel.selectTab(AppTab.CODE) },
+                                            onSwitchToAndroidProject = {
+                                                viewModel.requestProjectTypeChange(com.example.data.model.ProjectType.ANDROID)
+                                                viewModel.selectTab(AppTab.CHAT)
+                                            },
+                                            onShowMessage = viewModel::showMessage
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -694,14 +751,8 @@ private fun BuilderWorkspace(
             currentConfig = routerConfig,
             usageStats = usageStats,
             testState = routerTestState,
-            multiAgentSettings = multiAgentSettings,
-            availableModels = availableModels,
-            isRefreshingModels = isRefreshingModels,
-            modelDiscoveryMessage = modelDiscoveryMessage,
             onDismiss = { showRouterDialog = false },
             onSave = viewModel::saveRouterConfig,
-            onSaveMultiAgent = viewModel::saveMultiAgentSettings,
-            onRefreshModels = viewModel::refreshOpenRouterModels,
             onClearKey = viewModel::clearRouterApiKey,
             onClearOpenRouterKey = viewModel::clearOpenRouterApiKey,
             onTestGemini = viewModel::testGeminiConnection,
@@ -710,11 +761,28 @@ private fun BuilderWorkspace(
         )
     }
 
-    pendingRunConfirmation?.let { pending ->
-        RunConfirmationDialog(
-            pending = pending,
-            onConfirm = viewModel::confirmPendingRun,
-            onDismiss = viewModel::dismissPendingRun
+    if (showReadySheet) {
+        ReadyAppBottomSheet(
+            appName = liveCodingState.projectName.ifBlank { activeProject?.name.orEmpty() },
+            fileCount = liveCodingState.files.size.coerceAtLeast(files.size),
+            supportsWebPreview = liveCodingState.supportsWebPreview,
+            onOpenPreview = {
+                viewModel.dismissReadySheet()
+                viewModel.selectTab(AppTab.PREVIEW)
+            },
+            onViewCode = {
+                viewModel.dismissReadySheet()
+                viewModel.selectTab(AppTab.CODE)
+            },
+            onEditApp = {
+                viewModel.dismissReadySheet()
+                viewModel.selectTab(AppTab.CHAT)
+            },
+            onDownloadProject = {
+                viewModel.dismissReadySheet()
+                launchZipExport()
+            },
+            onDismiss = viewModel::dismissReadySheet
         )
     }
 
@@ -767,8 +835,8 @@ private fun BuilderWorkspace(
 
 private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.CHAT -> if (selected) Icons.AutoMirrored.Filled.Chat else Icons.AutoMirrored.Outlined.Chat
-    AppTab.TRACE -> if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome
+    AppTab.CODING -> if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome
     AppTab.CODE -> if (selected) Icons.Filled.Code else Icons.Outlined.Code
     AppTab.PREVIEW -> if (selected) Icons.Filled.Smartphone else Icons.Outlined.Smartphone
-    AppTab.ENV -> if (selected) Icons.Filled.Key else Icons.Outlined.Key
+    AppTab.PUBLISH -> if (selected) Icons.Filled.RocketLaunch else Icons.Outlined.RocketLaunch
 }

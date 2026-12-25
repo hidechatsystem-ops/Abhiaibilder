@@ -73,6 +73,50 @@ object LocalPreviewServer {
             (function(){
               if (window.__abhiBridgeReady) return;
               window.__abhiBridgeReady = true;
+              function createMemoryStorage() {
+                var store = Object.create(null);
+                return {
+                  get length() { return Object.keys(store).length; },
+                  key: function(i) {
+                    var keys = Object.keys(store);
+                    return (i >= 0 && i < keys.length) ? keys[i] : null;
+                  },
+                  getItem: function(k) {
+                    var key = String(k);
+                    return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null;
+                  },
+                  setItem: function(k, v) { store[String(k)] = String(v); },
+                  removeItem: function(k) { delete store[String(k)]; },
+                  clear: function() { store = Object.create(null); }
+                };
+              }
+              function ensureStorage(name) {
+                var usable = false;
+                try {
+                  var s = window[name];
+                  if (s && typeof s.getItem === 'function' && typeof s.setItem === 'function') {
+                    var probe = '__abhi_probe__';
+                    s.setItem(probe, '1');
+                    s.removeItem(probe);
+                    usable = true;
+                  }
+                } catch (_err) {
+                  usable = false;
+                }
+                if (!usable) {
+                  try {
+                    Object.defineProperty(window, name, {
+                      configurable: true,
+                      enumerable: true,
+                      value: createMemoryStorage()
+                    });
+                  } catch (_defErr) {
+                    try { window[name] = createMemoryStorage(); } catch (_assignErr) {}
+                  }
+                }
+              }
+              ensureStorage('localStorage');
+              ensureStorage('sessionStorage');
               window.addEventListener('error', function(e){
                 console.error((e.message || 'Runtime script error') + (e.lineno ? ' (line ' + e.lineno + ')' : ''));
               });

@@ -50,7 +50,7 @@ class AiTransientProviderException(
  */
 object OpenRouterEnvConfig {
     const val DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
-    const val DEFAULT_MODEL = "openai/gpt-4o-mini"
+    const val DEFAULT_MODEL = "meta-llama/llama-3.3-70b-instruct"
 
     private fun cleanValue(raw: String?): String = raw.orEmpty().trim()
 

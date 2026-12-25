@@ -44,13 +44,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Sync
@@ -177,6 +180,7 @@ fun HtmlCodeLabScreen(
     var showVersionSheet by remember { mutableStateOf(false) }
     var showAiDialog by remember { mutableStateOf(false) }
     var aiInstruction by remember { mutableStateOf("") }
+    var isPreviewFullscreen by remember { mutableStateOf(false) }
     val runtimeErrors = remember { mutableStateListOf<String>() }
 
     // Keep editor synced when external source updates (Send to HTML Lab / Restore / AI Approved)
@@ -225,8 +229,8 @@ fun HtmlCodeLabScreen(
             .fillMaxSize()
             .background(SurfacePearl)
     ) {
-        // Dedicated HTML Code Lab Header Bar
-        Surface(
+        // Dedicated HTML Code Lab Header Bar (hidden in fullscreen preview mode)
+        if (!isPreviewFullscreen) Surface(
             color = CanvasWhite,
             modifier = Modifier
                 .fillMaxWidth()
@@ -341,7 +345,21 @@ fun HtmlCodeLabScreen(
             val isWide = maxWidth >= 680.dp
             val density = LocalDensity.current
 
-            if (!isWide) {
+            if (isPreviewFullscreen) {
+                HtmlSandboxPreviewPane(
+                    html = renderedHtml,
+                    runCount = runCount,
+                    deviceMode = deviceMode,
+                    runtimeErrors = runtimeErrors,
+                    isFullscreen = true,
+                    onToggleFullscreen = { isPreviewFullscreen = false },
+                    onDeviceModeChange = { deviceMode = it },
+                    onClearErrors = { runtimeErrors.clear() },
+                    onRuntimeError = { err -> if (err !in runtimeErrors) runtimeErrors.add(err) },
+                    onReRun = { triggerRunPreview(false) },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (!isWide) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     TabRow(
                         selectedTabIndex = viewMode.ordinal,
@@ -380,6 +398,8 @@ fun HtmlCodeLabScreen(
                             runCount = runCount,
                             deviceMode = deviceMode,
                             runtimeErrors = runtimeErrors,
+                            isFullscreen = false,
+                            onToggleFullscreen = { isPreviewFullscreen = true },
                             onDeviceModeChange = { deviceMode = it },
                             onClearErrors = { runtimeErrors.clear() },
                             onRuntimeError = { err -> if (err !in runtimeErrors) runtimeErrors.add(err) },
@@ -732,7 +752,9 @@ private fun HtmlSandboxPreviewPane(
     onClearErrors: () -> Unit,
     onRuntimeError: (String) -> Unit,
     onReRun: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null
 ) {
     Column(modifier = modifier.background(SurfacePearl)) {
         // Preview controls bar
@@ -743,7 +765,7 @@ private fun HtmlSandboxPreviewPane(
                 .border(1.dp, BorderHairline)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FilterChip(
                 selected = deviceMode == HtmlLabDeviceMode.MOBILE,
@@ -758,13 +780,24 @@ private fun HtmlSandboxPreviewPane(
                 label = { Text("Desktop") }
             )
             Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(EmeraldSoft)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            IconButton(
+                onClick = onReRun,
+                modifier = Modifier.testTag("html_lab_refresh_preview_button")
             ) {
-                Text("Sandboxed", style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh preview", tint = BrandViolet, modifier = Modifier.size(20.dp))
+            }
+            if (onToggleFullscreen != null) {
+                IconButton(
+                    onClick = onToggleFullscreen,
+                    modifier = Modifier.testTag("html_lab_fullscreen_button")
+                ) {
+                    Icon(
+                        if (isFullscreen) Icons.Outlined.CloseFullscreen else Icons.Outlined.OpenInFull,
+                        contentDescription = if (isFullscreen) "Exit full screen" else "Full screen preview",
+                        tint = BrandBlue,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 

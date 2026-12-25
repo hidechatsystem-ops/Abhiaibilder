@@ -17,24 +17,44 @@ data class HtmlLabVersion(
  * Auto-saves the active index.html draft and preserves up to 15 previous versions for 1-tap restore.
  */
 class HtmlLabStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = runCatching {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }.getOrNull()
 
-    fun loadCurrentHtml(): String =
-        prefs.getString(KEY_CURRENT_HTML, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_HTML_TEMPLATE
+    private var memoryHtml: String? = null
+    private var memorySavedAtMs: Long = 0L
+    private var memoryVersionsJson: String? = null
 
-    fun loadLastSavedAtMs(): Long = prefs.getLong(KEY_LAST_SAVED_MS, 0L)
+    fun isPersistentStorageAvailable(): Boolean = prefs != null
+
+    fun loadCurrentHtml(): String {
+        val stored = runCatching { prefs?.getString(KEY_CURRENT_HTML, null) }.getOrNull()
+        return stored?.takeIf { it.isNotBlank() }
+            ?: memoryHtml?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_HTML_TEMPLATE
+    }
+
+    fun loadLastSavedAtMs(): Long =
+        runCatching { prefs?.getLong(KEY_LAST_SAVED_MS, memorySavedAtMs) ?: memorySavedAtMs }
+            .getOrDefault(memorySavedAtMs)
 
     fun saveCurrentHtml(html: String): Long {
         val now = System.currentTimeMillis()
-        prefs.edit()
-            .putString(KEY_CURRENT_HTML, html)
-            .putLong(KEY_LAST_SAVED_MS, now)
-            .apply()
+        memoryHtml = html
+        memorySavedAtMs = now
+        runCatching {
+            prefs?.edit()
+                ?.putString(KEY_CURRENT_HTML, html)
+                ?.putLong(KEY_LAST_SAVED_MS, now)
+                ?.apply()
+        }
         return now
     }
 
     fun loadVersions(): List<HtmlLabVersion> {
-        val raw = prefs.getString(KEY_VERSIONS_JSON, null) ?: return emptyList()
+        val raw = runCatching { prefs?.getString(KEY_VERSIONS_JSON, null) }.getOrNull()
+            ?: memoryVersionsJson
+            ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
@@ -69,7 +89,11 @@ class HtmlLabStore(context: Context) {
                     .put("savedAtMs", v.savedAtMs)
             )
         }
-        prefs.edit().putString(KEY_VERSIONS_JSON, arr.toString()).apply()
+        val serialized = arr.toString()
+        memoryVersionsJson = serialized
+        runCatching {
+            prefs?.edit()?.putString(KEY_VERSIONS_JSON, serialized)?.apply()
+        }
         return updated
     }
 

@@ -103,7 +103,7 @@ class GeminiOpenRouterFallbackTest {
 
         val provider = OpenRouterProvider(
             apiKey = "sk-or-v1-unit-test-key",
-            modelName = "openai/gpt-4o-mini",
+            modelName = "meta-llama/llama-3.3-70b-instruct",
             baseUrl = "https://openrouter.ai/api/v1",
             maxRetries = 1,
             httpClientOverride = fakeClient,
@@ -122,7 +122,7 @@ class GeminiOpenRouterFallbackTest {
         assertEquals("Bearer sk-or-v1-unit-test-key", capturedAuth)
         assertTrue(capturedContentType.startsWith("application/json"))
         val json = JSONObject(capturedBody)
-        assertEquals("openai/gpt-4o-mini", json.getString("model"))
+        assertEquals("meta-llama/llama-3.3-70b-instruct", json.getString("model"))
         assertTrue(json.getBoolean("stream"))
         assertEquals(2, json.getJSONArray("messages").length())
         assertEquals("Hello from OpenRouter!", result.text)
@@ -149,7 +149,7 @@ class GeminiOpenRouterFallbackTest {
 
             val provider = OpenRouterProvider(
                 apiKey = "sk-or-v1-test",
-                modelName = "openai/gpt-4o-mini",
+                modelName = "meta-llama/llama-3.3-70b-instruct",
                 maxRetries = 3,
                 httpClientOverride = fakeClient,
                 skipHostDnsValidation = true
@@ -197,7 +197,7 @@ class GeminiOpenRouterFallbackTest {
 
             val provider = OpenRouterProvider(
                 apiKey = "sk-or-v1-test",
-                modelName = "openai/gpt-4o-mini",
+                modelName = "meta-llama/llama-3.3-70b-instruct",
                 maxRetries = 2,
                 httpClientOverride = fakeClient,
                 skipHostDnsValidation = true
@@ -241,7 +241,7 @@ class GeminiOpenRouterFallbackTest {
         }
 
         val healthyBackup = object : AiProvider {
-            override val label = "OpenRouter • openai/gpt-4o-mini"
+            override val label = "OpenRouter • meta-llama/llama-3.3-70b-instruct"
             override suspend fun generateTextStream(
                 systemPrompt: String,
                 userPrompt: String,
@@ -296,7 +296,7 @@ class GeminiOpenRouterFallbackTest {
         assertEquals("Preserve system context", receivedBackupSystem)
         assertEquals("Preserve user context", receivedBackupPrompt)
         assertEquals("CLEAN_OPENROUTER_OUTPUT", streamOutput.toString())
-        assertEquals("OpenRouter • openai/gpt-4o-mini", result.providerLabel)
+        assertEquals("OpenRouter • meta-llama/llama-3.3-70b-instruct", result.providerLabel)
         assertFalse(streamOutput.toString().contains("PARTIAL_PRIMARY_"))
     }
 
@@ -327,7 +327,7 @@ class GeminiOpenRouterFallbackTest {
             }
         }
         val backup = object : AiProvider {
-            override val label = "OpenRouter • openai/gpt-4o-mini"
+            override val label = "OpenRouter • meta-llama/llama-3.3-70b-instruct"
             override suspend fun generateTextStream(
                 systemPrompt: String,
                 userPrompt: String,

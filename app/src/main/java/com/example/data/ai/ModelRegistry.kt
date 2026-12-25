@@ -18,19 +18,9 @@ enum class ModelCapability(val label: String) {
 
 enum class ModelProviderKind(val label: String) {
     GOOGLE_GEMINI("Google Gemini"),
-    OPENAI("OpenAI API"),
     META("Meta (via API)"),
     ANTHROPIC("Anthropic (via API)"),
     OPENROUTER_CUSTOM("OpenRouter")
-}
-
-enum class SpecialistRole(val label: String, val badge: String, val shortHint: String) {
-    MASTER("ABHI Master Agent", "MASTER", "Central orchestrator & prompt analyzer"),
-    RESEARCH("Research Agent", "RESEARCH", "Docs, trade-offs & grounded web search"),
-    DESIGN("UI/UX Design Agent", "DESIGN", "Light-mode screens, layout & motion"),
-    CODING("Coding Agent", "CODING", "Multi-file source code & targeted fixes"),
-    REVIEW("Review & Test Agent", "REVIEW", "Static checks, bugs & security audit"),
-    FINAL("Master Final Agent", "FINAL", "Conflict resolution & final approval")
 }
 
 enum class ModelCostTier(val label: String, val relativeWeight: Int) {
@@ -57,21 +47,11 @@ data class RegisteredModel(
     val isViaOpenRouter: Boolean get() = providerKind != ModelProviderKind.GOOGLE_GEMINI
 }
 
-data class MultiAgentSettings(
-    val enableGoogleSearchGrounding: Boolean = true,
-    val enableMultiModelCompare: Boolean = false,
-    val compareModelIds: List<String> = listOf("gemini-4-hydrogen", "openai/gpt-4o-mini"),
-    val roleModelOverrides: Map<SpecialistRole, String> = emptyMap(),
-    val maxRequestsPerRun: Int = 12,
-    val allowSendingFilesToBackupProviders: Boolean = false
-)
-
 object ModelRegistry {
     /**
      * Curated authorized models exposed through official APIs only:
      * - Google Gemini via Firebase AI Logic + App Check (no API key)
-     * - OpenAI, Meta, Anthropic, and compatible models via OpenRouter authorized API gateway
-     * Never accesses private consumer ChatGPT or Meta AI apps.
+     * - Meta, Anthropic, and compatible third-party models via OpenRouter authorized API gateway
      */
     val builtInModels: List<RegisteredModel> = listOf(
         RegisteredModel(
@@ -114,32 +94,6 @@ object ModelRegistry {
             costTier = ModelCostTier.INCLUDED,
             contextLength = 256_000,
             note = "Ultra-fast low-latency failover • MINIMAL thinking"
-        ),
-        RegisteredModel(
-            id = "openai/gpt-4o-mini",
-            displayName = "OpenAI GPT-4o mini",
-            providerKind = ModelProviderKind.OPENAI,
-            capabilities = setOf(
-                ModelCapability.VISION,
-                ModelCapability.JSON_SCHEMA,
-                ModelCapability.STREAMING
-            ),
-            costTier = ModelCostTier.LOW,
-            contextLength = 128_000,
-            note = "Authorized via OpenRouter API"
-        ),
-        RegisteredModel(
-            id = "openai/gpt-4.1-mini",
-            displayName = "OpenAI GPT-4.1 mini",
-            providerKind = ModelProviderKind.OPENAI,
-            capabilities = setOf(
-                ModelCapability.VISION,
-                ModelCapability.JSON_SCHEMA,
-                ModelCapability.STREAMING
-            ),
-            costTier = ModelCostTier.MEDIUM,
-            contextLength = 1_000_000,
-            note = "Authorized via OpenRouter API"
         ),
         RegisteredModel(
             id = "anthropic/claude-3.5-sonnet",
@@ -206,27 +160,10 @@ object ModelRegistry {
         return byId.values.toList()
     }
 
-    fun resolveRoleModelId(
-        role: SpecialistRole,
-        settings: MultiAgentSettings,
-        primaryGeminiModelId: String
-    ): String {
-        val override = settings.roleModelOverrides[role]?.trim()
-        if (!override.isNullOrBlank()) return override
-        return when (role) {
-            SpecialistRole.MASTER, SpecialistRole.FINAL -> primaryGeminiModelId.ifBlank { "gemini-4-hydrogen" }
-            SpecialistRole.RESEARCH -> if (settings.enableGoogleSearchGrounding) "gemini-4-hydrogen" else primaryGeminiModelId
-            SpecialistRole.DESIGN -> primaryGeminiModelId.ifBlank { "gemini-4-hydrogen" }
-            SpecialistRole.CODING -> primaryGeminiModelId.ifBlank { "gemini-4-hydrogen" }
-            SpecialistRole.REVIEW -> "gemini-4-hydrogen"
-        }
-    }
-
     fun classifyProviderKind(modelId: String): ModelProviderKind {
         val lower = modelId.lowercase()
         return when {
             lower.startsWith("gemini-") || lower.startsWith("google/") -> ModelProviderKind.GOOGLE_GEMINI
-            lower.startsWith("openai/") -> ModelProviderKind.OPENAI
             lower.startsWith("meta-llama/") || lower.startsWith("meta/") -> ModelProviderKind.META
             lower.startsWith("anthropic/") -> ModelProviderKind.ANTHROPIC
             else -> ModelProviderKind.OPENROUTER_CUSTOM

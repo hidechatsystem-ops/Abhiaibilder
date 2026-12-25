@@ -10,7 +10,7 @@ object CodeValidator {
 
     private val secretPatterns = listOf(
         Regex("AIza[0-9A-Za-z_\\-]{30,}") to "Possible hardcoded Google API key",
-        Regex("sk-[A-Za-z0-9_\\-]{24,}") to "Possible hardcoded OpenAI/API secret",
+        Regex("sk-[A-Za-z0-9_\\-]{24,}") to "Possible hardcoded API secret key",
         Regex("ghp_[A-Za-z0-9]{24,}") to "Possible hardcoded GitHub token",
         Regex("-----BEGIN (RSA |EC )?PRIVATE KEY-----") to "Hardcoded private key block"
     )
@@ -256,21 +256,8 @@ object CodeValidator {
             }
         }
 
-        // Inject lightweight error & console bridge safely for Android WebView console panel
-        val bridgeScript = """
-            <script>
-            (function(){
-              window.addEventListener('error', function(e){
-                console.error((e.message || 'Script error') + (e.lineno ? ' (line ' + e.lineno + ')' : ''));
-              });
-              window.addEventListener('unhandledrejection', function(e){
-                console.error('Unhandled Promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
-              });
-            })();
-            </script>
-        """.trimIndent()
-        html = injectAfterTag(html, "<head>", bridgeScript)
-        return html
+        // Inject safe storage polyfill and runtime error bridge for Android WebView console panel
+        return com.example.data.preview.LocalPreviewServer.injectRuntimeBridge(html)
     }
 
     private fun injectBeforeTag(html: String, closingTag: String, snippet: String): String {

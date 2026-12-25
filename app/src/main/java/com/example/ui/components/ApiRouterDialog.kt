@@ -35,8 +35,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,9 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.data.ai.MultiAgentSettings
 import com.example.data.ai.OpenRouterEnvConfig
-import com.example.data.ai.RegisteredModel
 import com.example.data.model.AiProviderType
 import com.example.data.model.CustomRouterConfig
 import com.example.data.model.GeminiModelOption
@@ -81,14 +77,8 @@ fun ApiRouterDialog(
     currentConfig: CustomRouterConfig,
     usageStats: ProviderUsageStats,
     testState: UiState<String>?,
-    multiAgentSettings: MultiAgentSettings = MultiAgentSettings(),
-    availableModels: List<RegisteredModel> = emptyList(),
-    isRefreshingModels: Boolean = false,
-    modelDiscoveryMessage: String? = null,
     onDismiss: () -> Unit,
     onSave: (CustomRouterConfig, String?, String?) -> Unit,
-    onSaveMultiAgent: (MultiAgentSettings) -> Unit = {},
-    onRefreshModels: (String?, String?) -> Unit = { _, _ -> },
     onClearKey: () -> Unit,
     onClearOpenRouterKey: () -> Unit,
     onTestGemini: (CustomRouterConfig) -> Unit,
@@ -114,8 +104,6 @@ fun ApiRouterDialog(
     var maxRetries by remember(currentConfig) { mutableStateOf(currentConfig.maxRetries.toString()) }
     var apiKeyDraft by remember { mutableStateOf("") }
     var showSecret by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(0) }
-    var maSettingsDraft by remember(multiAgentSettings) { mutableStateOf(multiAgentSettings) }
 
     val envOrKeyPresent = OpenRouterEnvConfig.envApiKey.isNotBlank()
     val effectiveOrConfigured = envOrKeyPresent || currentConfig.hasOpenRouterKey || openRouterKeyDraft.isNotBlank()
@@ -156,36 +144,6 @@ fun ApiRouterDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TabRow(selectedTabIndex = selectedTab) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Providers") },
-                        modifier = Modifier.testTag("router_tab_providers")
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Multi-Agent") },
-                        modifier = Modifier.testTag("router_tab_multi_agent")
-                    )
-                }
-
-                if (selectedTab == 1) {
-                    MultiAgentSettingsSection(
-                        settings = maSettingsDraft,
-                        availableModels = availableModels,
-                        isRefreshingModels = isRefreshingModels,
-                        discoveryMessage = modelDiscoveryMessage,
-                        onSettingsChange = { maSettingsDraft = it },
-                        onRefreshModels = {
-                            onRefreshModels(
-                                openRouterBaseUrl.ifBlank { null },
-                                openRouterKeyDraft.ifBlank { null }
-                            )
-                        }
-                    )
-                } else {
                 // Live Routing Status & Telemetry Card
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -553,7 +511,6 @@ fun ApiRouterDialog(
                     }
                     null -> Unit
                 }
-                }
             }
         },
         confirmButton = {
@@ -564,7 +521,6 @@ fun ApiRouterDialog(
                         apiKeyDraft.ifBlank { null },
                         openRouterKeyDraft.ifBlank { null }
                     )
-                    onSaveMultiAgent(maSettingsDraft)
                     onDismiss()
                 },
                 modifier = Modifier.testTag("save_router_config_button")

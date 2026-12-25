@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Html
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -118,9 +119,11 @@ fun GlowingHtmlLabIcon(
 fun SideNavDrawerContent(
     activeTab: AppTab,
     isHtmlLabOpen: Boolean,
+    isEnvOpen: Boolean,
     missingEnvCount: Int,
     onSelectTab: (AppTab) -> Unit,
     onOpenHtmlLab: () -> Unit,
+    onOpenEnv: () -> Unit,
     onCloseDrawer: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -202,13 +205,13 @@ fun SideNavDrawerContent(
 
             val entries = listOf(
                 Triple(AppTab.CHAT, "AI Chat", Icons.Outlined.ChatBubbleOutline),
-                Triple(AppTab.TRACE, "Agent Trace", Icons.Outlined.AutoAwesome),
+                Triple(AppTab.CODING, "Live Coding", Icons.Outlined.AutoAwesome),
                 Triple(AppTab.CODE, "Code Editor", Icons.Outlined.Code),
                 Triple(AppTab.PREVIEW, "ABHI Live Browser", Icons.Outlined.Language),
-                Triple(AppTab.ENV, "ENV & API Keys", Icons.Outlined.Key)
+                Triple(AppTab.PUBLISH, "Publish & Export", Icons.Outlined.RocketLaunch)
             )
             entries.forEach { (tab, label, icon) ->
-                val selected = !isHtmlLabOpen && activeTab == tab
+                val selected = !isHtmlLabOpen && !isEnvOpen && activeTab == tab
                 NavigationDrawerItem(
                     selected = selected,
                     onClick = {
@@ -216,23 +219,7 @@ fun SideNavDrawerContent(
                         onCloseDrawer()
                     },
                     icon = { Icon(icon, contentDescription = label) },
-                    label = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(label)
-                            if (tab == AppTab.ENV && missingEnvCount > 0) {
-                                Text(
-                                    "$missingEnvCount",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = BrandViolet,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    },
+                    label = { Text(label) },
                     colors = NavigationDrawerItemDefaults.colors(
                         selectedContainerColor = BrandVioletMist,
                         selectedIconColor = BrandViolet,
@@ -241,6 +228,42 @@ fun SideNavDrawerContent(
                     modifier = Modifier.testTag("sidenav_tab_${tab.name.lowercase()}")
                 )
             }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = BorderHairline)
+            Spacer(Modifier.height(8.dp))
+
+            NavigationDrawerItem(
+                selected = isEnvOpen && !isHtmlLabOpen,
+                onClick = {
+                    onOpenEnv()
+                    onCloseDrawer()
+                },
+                icon = { Icon(Icons.Outlined.Key, contentDescription = "ENV & API Keys") },
+                label = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("ENV & API Keys")
+                        if (missingEnvCount > 0) {
+                            Text(
+                                "$missingEnvCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BrandViolet,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                },
+                colors = NavigationDrawerItemDefaults.colors(
+                    selectedContainerColor = BrandVioletMist,
+                    selectedIconColor = BrandViolet,
+                    selectedTextColor = BrandViolet
+                ),
+                modifier = Modifier.testTag("sidenav_env_keys_button")
+            )
         }
     }
 }

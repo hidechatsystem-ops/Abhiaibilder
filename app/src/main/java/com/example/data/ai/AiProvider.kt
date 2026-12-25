@@ -187,7 +187,15 @@ class FirebaseGeminiProvider(
         } catch (e: Exception) {
             if (!isTransientFailure(e)) {
                 val msg = e.message.orEmpty()
-                if (NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) || msg.contains("app check", ignoreCase = true)) {
+                if (msg.contains("app check", ignoreCase = true) || msg.contains("403")) {
+                    throw AiConfigurationException(
+                        "Firebase App Check verification failed (separate from Google Sign-In). " +
+                            "${com.example.AppCheckStatus.diagnosticSummary()} Detail: ${msg.take(200)}",
+                        httpStatus = 403,
+                        cause = e
+                    )
+                }
+                if (NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)) {
                     throw AiConfigurationException("Gemini configuration/authentication error: $msg", cause = e)
                 }
                 throw e

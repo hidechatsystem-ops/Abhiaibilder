@@ -62,8 +62,8 @@ import com.example.ui.theme.SurfacePearl
 
 @Composable
 fun ProjectTypeSelectorRow(
-    selectedType: ProjectType,
-    onSelectType: (ProjectType) -> Unit,
+    selectedType: ProjectType?,
+    onSelectType: (ProjectType?) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
@@ -77,22 +77,30 @@ fun ProjectTypeSelectorRow(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "PROJECT TYPE",
+                    text = if (selectedType == null) "MODE • OPTIONAL BUILD TARGET" else "BUILD TARGET",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkMuted,
                     fontWeight = FontWeight.Bold
                 )
-                val pillBg = if (selectedType == ProjectType.ANDROID) EmeraldSoft else BrandBlueSoft
-                val pillFg = if (selectedType == ProjectType.ANDROID) EmeraldSuccess else BrandBlue
+                val (pillBg, pillFg, pillText) = when (selectedType) {
+                    ProjectType.ANDROID -> Triple(EmeraldSoft, EmeraldSuccess, "Android App  ×")
+                    ProjectType.WEB -> Triple(BrandBlueSoft, BrandBlue, "Web App  ×")
+                    null -> Triple(BrandVioletMist, BrandViolet, "Normal Chat")
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(pillBg)
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .then(
+                            if (selectedType != null) {
+                                Modifier.clickable { onSelectType(null) }
+                            } else Modifier
+                        )
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
                         .testTag("active_project_type_badge")
                 ) {
                     Text(
-                        text = "Active: ${selectedType.label}",
+                        text = pillText,
                         style = MaterialTheme.typography.labelSmall,
                         color = pillFg,
                         fontWeight = FontWeight.SemiBold,
@@ -112,7 +120,9 @@ fun ProjectTypeSelectorRow(
                 accentColor = EmeraldSuccess,
                 softBg = EmeraldSoft,
                 compact = compact,
-                onClick = { onSelectType(ProjectType.ANDROID) },
+                onClick = {
+                    onSelectType(if (selectedType == ProjectType.ANDROID) null else ProjectType.ANDROID)
+                },
                 modifier = Modifier
                     .weight(1f)
                     .testTag("project_type_android_card")
@@ -123,7 +133,9 @@ fun ProjectTypeSelectorRow(
                 accentColor = BrandBlue,
                 softBg = BrandBlueSoft,
                 compact = compact,
-                onClick = { onSelectType(ProjectType.WEB) },
+                onClick = {
+                    onSelectType(if (selectedType == ProjectType.WEB) null else ProjectType.WEB)
+                },
                 modifier = Modifier
                     .weight(1f)
                     .testTag("project_type_web_card")

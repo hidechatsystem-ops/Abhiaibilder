@@ -10,8 +10,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -66,10 +68,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -320,6 +320,11 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var contentVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        contentVisible = true
+    }
 
     val pulseTransition = rememberInfiniteTransition(label = "aiHalo")
     val haloScale by pulseTransition.animateFloat(
@@ -399,16 +404,12 @@ fun AuthScreen(
 
             Spacer(Modifier.height(18.dp))
 
-            Image(
-                painter = painterResource(id = R.drawable.abhi_hero_banner_1798181898020),
-                contentDescription = "ABHI AI Builder studio illustration",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 8.5f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .border(1.dp, BorderHairline, RoundedCornerShape(22.dp))
-            )
+            AnimatedVisibility(
+                visible = contentVisible,
+                enter = fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 12 }
+            ) {
+                ShowcaseHeroVideo()
+            }
 
             Spacer(Modifier.height(18.dp))
 

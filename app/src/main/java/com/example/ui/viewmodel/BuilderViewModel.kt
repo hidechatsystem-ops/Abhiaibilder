@@ -1,22 +1,20 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.ai.AgentOrchestrator
 import com.example.data.ai.AiProviderFactory
-import com.example.data.ai.ClassificationResult
-import com.example.data.ai.ModelRegistry
-import com.example.data.ai.MultiAgentSettings
-import com.example.data.ai.MultiModelComparisonReport
-import com.example.data.ai.OpenRouterModelDiscovery
-import com.example.data.ai.RegisteredModel
-import com.example.data.ai.RequestClassifier
-import com.example.data.ai.ResearchReport
-import com.example.data.ai.SpecialistRole
-import com.example.data.model.AgentTraceStep
+import com.example.data.ai.DirectCodingEngine
+import com.example.data.ai.DirectStreamEvent
+import com.example.data.ai.DirectStreamParser
+import com.example.data.ai.ImageEditorService
+import com.example.data.ai.LiveCodingPhase
+import com.example.data.ai.LiveCodingUiState
+import com.example.data.ai.LiveFileProgress
+import com.example.data.ai.LiveFileStatus
 import com.example.data.model.AppTab
 import com.example.data.model.AttachmentItem
 import com.example.data.model.ChatMessage
@@ -40,12 +38,14 @@ import com.example.data.model.ZipExportState
 import com.example.data.preview.HtmlLabStore
 import com.example.data.preview.HtmlLabVersion
 import com.example.data.remote.ProjectRepository
-import com.example.data.security.MultiAgentConfigStore
 import com.example.data.security.RouterConfigStore
 import com.example.data.security.SecretVault
 import com.example.ui.auth.mapAuthErrorMessage
 import com.example.util.AttachmentReader
 import com.example.util.CodeValidator
+import com.example.util.PublishService
+import com.example.util.PublishState
+import com.example.util.PublishStatus
 import com.example.util.ZipExporter
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -65,12 +65,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.io.OutputStream
 
-data class PendingRunConfirmation(
-    val prompt: String,
-    val classification: ClassificationResult,
-    val attachmentCount: Int
-)
-
 data class PendingProjectTypeSwitch(
     val currentType: ProjectType,
     val targetType: ProjectType,
@@ -83,12 +77,10 @@ class BuilderViewModel(
     private val secretVault: SecretVault,
     private val routerConfigStore: RouterConfigStore,
     private val currentUserId: String,
-    private val multiAgentConfigStore: MultiAgentConfigStore? = null,
     private val htmlLabStore: HtmlLabStore? = null
 ) : ViewModel() {
 
-    private val orchestrator = AgentOrchestrator(repository, secretVault)
-    private val modelDiscovery = OpenRouterModelDiscovery()
+    private val directCodingEngine = DirectCodingEngine(repository)
 
     private val _activeTab = MutableStateFlow(AppTab.CHAT)
     val activeTab: StateFlow<AppTab> = _activeTab.asStateFlow()
@@ -151,28 +143,20 @@ class BuilderViewModel(
     private val _deleteAccountError = MutableStateFlow<String?>(null)
     val deleteAccountError: StateFlow<String?> = _deleteAccountError.asStateFlow()
 
-    private val _discoveredModels = MutableStateFlow<List<RegisteredModel>>(emptyList())
-    private val _isRefreshingModels = MutableStateFlow(false)
-    val isRefreshingModels: StateFlow<Boolean> = _isRefreshingModels.asStateFlow()
-    private val _modelDiscoveryMessage = MutableStateFlow<String?>(null)
-    val modelDiscoveryMessage: StateFlow<String?> = _modelDiscoveryMessage.asStateFlow()
+    private val _liveCodingState = MutableStateFlow(LiveCodingUiState())
+    val liveCodingState: StateFlow<LiveCodingUiState> = _liveCodingState.asStateFlow()
 
-    private val _lastClassification = MutableStateFlow<ClassificationResult?>(null)
-    val lastClassification: StateFlow<ClassificationResult?> = _lastClassification.asStateFlow()
-
-    private val _lastResearchReport = MutableStateFlow<ResearchReport?>(null)
-    val lastResearchReport: StateFlow<ResearchReport?> = _lastResearchReport.asStateFlow()
-
-    private val _lastComparisonReport = MutableStateFlow<MultiModelComparisonReport?>(null)
-    val lastComparisonReport: StateFlow<MultiModelComparisonReport?> = _lastComparisonReport.asStateFlow()
-
-    private val _pendingRunConfirmation = MutableStateFlow<PendingRunConfirmation?>(null)
-    val pendingRunConfirmation: StateFlow<PendingRunConfirmation?> = _pendingRunConfirmation.asStateFlow()
-
-    private val _fallbackMultiAgentSettings = MutableStateFlow(MultiAgentSettings())
+    private val _showReadySheet = MutableStateFlow(false)
+    val showReadySheet: StateFlow<Boolean> = _showReadySheet.asStateFlow()
 
     private val _isHtmlLabOpen = MutableStateFlow(false)
     val isHtmlLabOpen: StateFlow<Boolean> = _isHtmlLabOpen.asStateFlow()
+
+    private val _isEnvOpen = MutableStateFlow(false)
+    val isEnvOpen: StateFlow<Boolean> = _isEnvOpen.asStateFlow()
+
+    private val _publishState = MutableStateFlow(PublishState())
+    val publishState: StateFlow<PublishState> = _publishState.asStateFlow()
 
     private val _htmlLabCode = MutableStateFlow(htmlLabStore?.loadCurrentHtml() ?: HtmlLabStore.DEFAULT_HTML_TEMPLATE)
     val htmlLabCode: StateFlow<String> = _htmlLabCode.asStateFlow()
@@ -186,11 +170,20 @@ class BuilderViewModel(
     private val _htmlLabAiProposal = MutableStateFlow<UiState<String>?>(null)
     val htmlLabAiProposal: StateFlow<UiState<String>?> = _htmlLabAiProposal.asStateFlow()
 
-    private val _selectedProjectType = MutableStateFlow(ProjectType.WEB)
-    val selectedProjectType: StateFlow<ProjectType> = _selectedProjectType.asStateFlow()
+    private val _selectedProjectType = MutableStateFlow<ProjectType?>(null)
+    val selectedProjectType: StateFlow<ProjectType?> = _selectedProjectType.asStateFlow()
 
     private val _pendingProjectTypeSwitch = MutableStateFlow<PendingProjectTypeSwitch?>(null)
     val pendingProjectTypeSwitch: StateFlow<PendingProjectTypeSwitch?> = _pendingProjectTypeSwitch.asStateFlow()
+
+    private val _normalChatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val normalChatMessages: StateFlow<List<ChatMessage>> = _normalChatMessages.asStateFlow()
+
+    private val _isNormalChatTyping = MutableStateFlow(false)
+    val isNormalChatTyping: StateFlow<Boolean> = _isNormalChatTyping.asStateFlow()
+
+    private val _editedImages = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val editedImages: StateFlow<Map<String, Bitmap>> = _editedImages.asStateFlow()
 
     private var agentJob: Job? = null
 
@@ -204,35 +197,14 @@ class BuilderViewModel(
     val routerConfig: StateFlow<CustomRouterConfig> = routerConfigStore.configFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), CustomRouterConfig())
 
-    val multiAgentSettings: StateFlow<MultiAgentSettings> = (multiAgentConfigStore?.settingsFlow ?: _fallbackMultiAgentSettings)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), MultiAgentSettings())
-
-    val availableModels: StateFlow<List<RegisteredModel>> = kotlinx.coroutines.flow.combine(
-        _discoveredModels,
-        routerConfig
-    ) { discovered, cfg ->
-        val orKey = AiProviderFactory.resolveOpenRouterApiKey(routerConfigStore.getOpenRouterKey())
-        ModelRegistry.mergeWithDiscovered(
-            discovered = discovered,
-            openRouterConfigured = !orKey.isNullOrBlank(),
-            customModelId = cfg.openRouterModelName
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ModelRegistry.builtInModels)
-
     val projectsState: StateFlow<UiState<List<Project>>> = repository.observeProjects(currentUserId)
         .map<List<Project>, UiState<List<Project>>> { list ->
             if (_activeProjectId.value == null && list.isNotEmpty()) {
                 val first = list.first()
                 _activeProjectId.value = first.id
-                _selectedProjectType.value = first.projectTypeEnum
             } else if (_activeProjectId.value != null && list.none { it.id == _activeProjectId.value }) {
                 val fallback = list.firstOrNull()
                 _activeProjectId.value = fallback?.id
-                if (fallback != null) _selectedProjectType.value = fallback.projectTypeEnum
-            } else {
-                list.firstOrNull { it.id == _activeProjectId.value }?.let { active ->
-                    _selectedProjectType.value = active.projectTypeEnum
-                }
             }
             UiState.Success(list)
         }
@@ -288,16 +260,6 @@ class BuilderViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val traceSteps: StateFlow<List<AgentTraceStep>> = _activeProjectId
-        .flatMapLatest { pid ->
-            if (pid.isNullOrBlank()) flowOf(emptyList())
-            else repository.observeTraces(currentUserId, pid).catch { err ->
-                unwrapAndLog("observeTraces", err)
-                emit(emptyList())
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
     val validationIssues: StateFlow<List<ValidationIssue>> = files
         .map { list ->
             val project = activeProjectOrNull()
@@ -345,21 +307,26 @@ class BuilderViewModel(
         _streamingLog.value = ""
     }
 
-    fun requestProjectTypeChange(targetType: ProjectType) {
+    fun requestProjectTypeChange(targetType: ProjectType?) {
         val currentType = _selectedProjectType.value
         if (targetType == currentType) return
+        if (targetType == null) {
+            _selectedProjectType.value = null
+            _pendingProjectTypeSwitch.value = null
+            return
+        }
         val existingCount = files.value.size
         val activeProj = activeProjectOrNull()
-        if (activeProj != null && existingCount > 0) {
+        if (activeProj != null && currentType != null && activeProj.projectTypeEnum != targetType && existingCount > 0) {
             _pendingProjectTypeSwitch.value = PendingProjectTypeSwitch(
-                currentType = currentType,
+                currentType = activeProj.projectTypeEnum,
                 targetType = targetType,
                 existingFileCount = existingCount
             )
             return
         }
         _selectedProjectType.value = targetType
-        if (activeProj != null) {
+        if (activeProj != null && existingCount == 0) {
             viewModelScope.launch {
                 repository.updateProjectMeta(
                     projectId = activeProj.id,
@@ -368,6 +335,11 @@ class BuilderViewModel(
                 )
             }
         }
+    }
+
+    fun deselectProjectType() {
+        _selectedProjectType.value = null
+        _pendingProjectTypeSwitch.value = null
     }
 
     fun dismissProjectTypeSwitch() {
@@ -459,7 +431,7 @@ class BuilderViewModel(
     fun createNewProject(
         name: String = if (_selectedProjectType.value == ProjectType.ANDROID) "New Android App" else "New Website",
         switchToChat: Boolean = true,
-        projectType: ProjectType = _selectedProjectType.value
+        projectType: ProjectType = _selectedProjectType.value ?: ProjectType.WEB
     ) {
         _pendingProjectTypeSwitch.value = null
         _selectedProjectType.value = projectType
@@ -546,45 +518,51 @@ class BuilderViewModel(
         }
     }
 
-    fun submitPrompt(rawPrompt: String = _promptDraft.value, bypassConfirmation: Boolean = false) {
-        val prompt = rawPrompt.trim()
-        if (prompt.isBlank() || _isAgentRunning.value) return
+    fun dismissReadySheet() {
+        _showReadySheet.value = false
+    }
 
-        val cfg = routerConfig.value
-        val maSettings = multiAgentSettings.value
-        val hasOrKey = !AiProviderFactory.resolveOpenRouterApiKey(routerConfigStore.getOpenRouterKey()).isNullOrBlank()
-        val activeType = activeProjectOrNull()?.projectTypeEnum ?: _selectedProjectType.value
-        val classification = RequestClassifier.classify(
-            prompt = prompt,
-            settings = maSettings,
-            hasAttachments = _attachments.value.isNotEmpty(),
-            hasExistingFiles = files.value.isNotEmpty(),
-            hasConfiguredOpenRouterKey = hasOrKey,
-            selectedProjectType = activeType
-        )
-        if (!bypassConfirmation && classification.requiresConfirmation) {
-            _pendingRunConfirmation.value = PendingRunConfirmation(
-                prompt = prompt,
-                classification = classification,
-                attachmentCount = _attachments.value.size
-            )
+    fun submitPrompt(rawPrompt: String = _promptDraft.value) {
+        val prompt = rawPrompt.trim()
+        if (prompt.isBlank() || _isAgentRunning.value || _isNormalChatTyping.value) return
+
+        val currentAttachments = _attachments.value
+        val firstImageBitmap = currentAttachments.firstOrNull { it.imageBitmap != null }?.imageBitmap
+        val selectedType = _selectedProjectType.value
+
+        // Route 1: Real Gemini Image Editing
+        if (firstImageBitmap != null &&
+            (selectedType == null || ImageEditorService.isImageEditIntent(prompt, true))
+        ) {
+            submitImageEdit(prompt, currentAttachments, firstImageBitmap)
             return
         }
 
-        _pendingRunConfirmation.value = null
-        _lastClassification.value = classification
-        _lastResearchReport.value = null
-        _lastComparisonReport.value = null
+        // Route 2: Normal AI Conversation (no platform selected)
+        if (selectedType == null) {
+            submitNormalChat(prompt, currentAttachments)
+            return
+        }
+
+        // Route 3: Direct AI Coding Engine (no analysis, no planning, no confirmation dialog!)
+        val cfg = routerConfig.value
+        val startMs = System.currentTimeMillis()
         _lastPromptSent.value = prompt
         _promptDraft.value = ""
-        val currentAttachments = _attachments.value
         _attachments.value = emptyList()
         _agentError.value = null
-        _streamingLog.value = ""
         _isAgentPaused.value = false
         _isAgentRunning.value = true
-        _agentBanner.value = "ABHI Master Agent (${activeType.shortLabel} • ${classification.complexity.badge}) starting..."
-        _activeTab.value = AppTab.TRACE
+        _showReadySheet.value = false
+        _agentBanner.value = "Live coding ${selectedType.shortLabel}..."
+        _liveCodingState.value = LiveCodingUiState(
+            phase = LiveCodingPhase.STREAMING,
+            prompt = prompt,
+            projectType = selectedType,
+            providerLabel = "${usageStats.value.activeProviderLabel} • ${cfg.geminiModelName}",
+            startedAtMs = startMs
+        )
+        _activeTab.value = AppTab.CODING
 
         agentJob = viewModelScope.launch {
             var project = activeProjectOrNull()
@@ -593,8 +571,8 @@ class BuilderViewModel(
                     val createdId = repository.createProject(
                         name = prompt.take(30).trim(),
                         description = prompt.take(180),
-                        framework = activeType.defaultFramework,
-                        projectType = activeType
+                        framework = selectedType.defaultFramework,
+                        projectType = selectedType
                     ).getOrThrow()
                     _activeProjectId.value = createdId
                     project = Project(
@@ -602,8 +580,8 @@ class BuilderViewModel(
                         userId = currentUserId,
                         name = prompt.take(30).trim(),
                         description = prompt.take(180),
-                        projectType = activeType.wireValue,
-                        framework = activeType.defaultFramework.name
+                        projectType = selectedType.wireValue,
+                        framework = selectedType.defaultFramework.name
                     )
                 }
 
@@ -615,77 +593,142 @@ class BuilderViewModel(
                 )
 
                 val provider = buildActiveProvider(cfg)
-                val vaultOrKey = routerConfigStore.getOpenRouterKey()
-                val roleResolver: (SpecialistRole) -> com.example.data.ai.AiProvider = { role ->
-                    val modelId = ModelRegistry.resolveRoleModelId(role, maSettings, cfg.geminiModelName)
-                    val isOpenRouterTarget = ModelRegistry.classifyProviderKind(modelId) != com.example.data.ai.ModelProviderKind.GOOGLE_GEMINI || modelId.startsWith("google/")
-                    if (isOpenRouterTarget && !hasOrKey) {
-                        provider
-                    } else if (role == SpecialistRole.MASTER && cfg.providerType != com.example.data.model.AiProviderType.FIREBASE_GEMINI) {
-                        provider
-                    } else {
-                        AiProviderFactory.createForModelId(
-                            modelId = modelId,
-                            config = cfg,
-                            vaultOpenRouterKey = vaultOrKey,
-                            allowSendingAttachmentsToBackup = maSettings.allowSendingFilesToBackupProviders,
-                            onFallbackTriggered = ::handleFallbackEvent
-                        )
-                    }
-                }
-                val compareTargets = if (maSettings.enableMultiModelCompare) {
-                    maSettings.compareModelIds.distinct().mapNotNull { mid ->
-                        val needsOr = ModelRegistry.classifyProviderKind(mid) != com.example.data.ai.ModelProviderKind.GOOGLE_GEMINI || mid.startsWith("google/")
-                        if (needsOr && !hasOrKey) null
-                        else mid to AiProviderFactory.createForModelId(
-                            modelId = mid,
-                            config = cfg,
-                            vaultOpenRouterKey = vaultOrKey,
-                            allowSendingAttachmentsToBackup = false,
-                            onFallbackTriggered = ::handleFallbackEvent
-                        )
-                    }
-                } else emptyList()
+                val codeBuffer = StringBuilder()
 
-                val startTime = System.currentTimeMillis()
-                val result = orchestrator.runAgentWorkflow(
+                val result = directCodingEngine.generateAndSave(
                     project = project,
                     userPrompt = prompt,
-                    attachments = currentAttachments,
+                    projectType = selectedType,
                     existingFiles = files.value,
                     history = messages.value,
+                    attachments = currentAttachments,
                     provider = provider,
-                    isPaused = _isAgentPaused,
-                    multiAgentSettings = maSettings,
-                    roleProviderResolver = roleResolver,
-                    compareModelTargets = compareTargets,
-                    hasOpenRouterKey = hasOrKey,
-                    onClassificationReady = { _lastClassification.value = it },
-                    onResearchReady = { _lastResearchReport.value = it },
-                    onComparisonReady = { _lastComparisonReport.value = it },
-                    onStreamingLog = { delta ->
-                        val next = _streamingLog.value + delta
-                        _streamingLog.value = if (next.length > 14_000) next.takeLast(14_000) else next
+                    onResetStream = {
+                        codeBuffer.clear()
+                        _liveCodingState.value = _liveCodingState.value.copy(
+                            activeFilePath = null,
+                            liveCodeBuffer = "",
+                            files = emptyList(),
+                            totalCharsReceived = 0L
+                        )
                     },
-                    onStatusBanner = { banner ->
-                        _agentBanner.value = banner
+                    onStreamEvent = { event ->
+                        val cur = _liveCodingState.value
+                        when (event) {
+                            is DirectStreamEvent.FileStarted -> {
+                                codeBuffer.clear()
+                                val exists = cur.files.any { it.path == event.path }
+                                val nextFiles = if (exists) {
+                                    cur.files.map {
+                                        if (it.path == event.path) it.copy(status = LiveFileStatus.CREATING, charCount = 0)
+                                        else it
+                                    }
+                                } else {
+                                    cur.files + LiveFileProgress(path = event.path, language = event.language)
+                                }
+                                _liveCodingState.value = cur.copy(
+                                    activeFilePath = event.path,
+                                    activeLanguage = event.language,
+                                    liveCodeBuffer = "",
+                                    files = nextFiles
+                                )
+                            }
+                            is DirectStreamEvent.CodeChunk -> {
+                                codeBuffer.append(event.delta)
+                                val totalChars = cur.totalCharsReceived + event.delta.length.toLong()
+                                val displayBuffer = if (codeBuffer.length > 16_000) codeBuffer.takeLast(16_000).toString() else codeBuffer.toString()
+                                val nextFiles = cur.files.map {
+                                    if (it.path == event.path) it.copy(charCount = it.charCount + event.delta.length)
+                                    else it
+                                }
+                                _liveCodingState.value = cur.copy(
+                                    liveCodeBuffer = displayBuffer,
+                                    totalCharsReceived = totalChars,
+                                    files = nextFiles
+                                )
+                            }
+                            is DirectStreamEvent.FileCompleted -> {
+                                val nextFiles = cur.files.map {
+                                    if (it.path == event.file.path) {
+                                        it.copy(status = LiveFileStatus.SAVED, charCount = event.file.content.length)
+                                    } else it
+                                }
+                                _liveCodingState.value = cur.copy(files = nextFiles)
+                            }
+                            is DirectStreamEvent.MetaParsed -> {
+                                event.meta.name?.let { name ->
+                                    _liveCodingState.value = cur.copy(projectName = name)
+                                }
+                            }
+                        }
                     },
-                    projectType = activeType
+                    onProviderUpdated = { label ->
+                        _liveCodingState.value = _liveCodingState.value.copy(providerLabel = label)
+                    },
+                    onValidationStarted = {
+                        _liveCodingState.value = _liveCodingState.value.copy(phase = LiveCodingPhase.VALIDATING)
+                    }
                 )
 
-                repository.addMessage(
-                    projectId = project.id,
-                    role = MessageRole.ASSISTANT,
-                    content = result.summary,
-                    agentSummary = "${result.complexity.badge} • ${result.generatedFilesCount} files • ${result.providerLabel}"
-                )
+                val hasFatalError = result.validationIssues.any { it.severity == "ERROR" } ||
+                    (selectedType == ProjectType.WEB && !result.supportsWebPreview)
+
+                val finalFiles = _liveCodingState.value.files.map { fp ->
+                    val hasIssue = result.validationIssues.any { it.severity == "ERROR" && it.filePath == fp.path }
+                    fp.copy(status = if (hasIssue) LiveFileStatus.ISSUE else LiveFileStatus.SAVED)
+                }
+
+                if (hasFatalError) {
+                    val errText = result.validationIssues.firstOrNull { it.severity == "ERROR" }?.message
+                        ?: "Generated project is missing index.html for preview."
+                    _agentError.value = errText
+                    _agentBanner.value = "Validation issue"
+                    _liveCodingState.value = _liveCodingState.value.copy(
+                        phase = LiveCodingPhase.ERROR,
+                        projectName = result.projectName,
+                        files = finalFiles,
+                        providerLabel = result.providerLabel,
+                        elapsedMs = result.elapsedMs,
+                        errorMessage = errText,
+                        validationIssues = result.validationIssues,
+                        supportsWebPreview = false
+                    )
+                    repository.addMessage(
+                        projectId = project.id,
+                        role = MessageRole.SYSTEM,
+                        content = result.summary
+                    )
+                } else {
+                    _liveCodingState.value = _liveCodingState.value.copy(
+                        phase = LiveCodingPhase.READY,
+                        projectName = result.projectName,
+                        files = finalFiles,
+                        providerLabel = result.providerLabel,
+                        elapsedMs = result.elapsedMs,
+                        summaryMessage = result.summary,
+                        validationIssues = result.validationIssues,
+                        supportsWebPreview = result.supportsWebPreview
+                    )
+                    _agentBanner.value = "Ready"
+                    repository.addMessage(
+                        projectId = project.id,
+                        role = MessageRole.ASSISTANT,
+                        content = DirectCodingEngine.READY_CHAT_MESSAGE,
+                        agentSummary = "${result.savedFiles.size} file(s) • ${result.providerLabel}"
+                    )
+                    _previewRefreshKey.value++
+                    if (result.supportsWebPreview) {
+                        _activeTab.value = AppTab.PREVIEW
+                    }
+                    _showReadySheet.value = true
+                }
 
                 val usedOpenRouter = result.providerLabel.startsWith("OpenRouter", ignoreCase = true)
                 _usageStats.value = _usageStats.value.copy(
                     requestCount = _usageStats.value.requestCount + 1,
                     fallbackCount = _usageStats.value.fallbackCount + result.fallbackCount,
-                    totalCharsReceived = _usageStats.value.totalCharsReceived + result.charsReceived,
-                    lastLatencyMs = System.currentTimeMillis() - startTime,
+                    totalCharsReceived = _usageStats.value.totalCharsReceived + result.totalChars,
+                    lastLatencyMs = result.elapsedMs,
                     lastProviderLabel = result.providerLabel,
                     activeProviderLabel = if (usedOpenRouter) "OpenRouter (Backup)" else result.providerLabel.substringBefore(" • "),
                     selectedModelLabel = result.providerLabel.substringAfter(" • ", cfg.geminiModelName),
@@ -693,21 +736,24 @@ class BuilderViewModel(
                     openRouterStatus = if (usedOpenRouter) ProviderConnectionStatus.CONNECTED else _usageStats.value.openRouterStatus,
                     lastError = if (result.fallbackCount > 0) _usageStats.value.lastError else null
                 )
-                _previewRefreshKey.value++
-                _snackbarMessage.value = when {
-                    result.missingEnvKeys.isNotEmpty() -> "Build finished! Configure ${result.missingEnvKeys.size} API key(s) in ENV."
-                    result.fallbackCount > 0 -> "Completed via OpenRouter backup after primary limit/error."
-                    else -> "Project ready — open Preview or Code!"
-                }
             } catch (e: CancellationException) {
                 _agentBanner.value = "Generation cancelled"
-                _snackbarMessage.value = "Agent generation cancelled."
+                _liveCodingState.value = _liveCodingState.value.copy(
+                    phase = LiveCodingPhase.ERROR,
+                    elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
+                    errorMessage = "Generation stopped by user."
+                )
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Agent run failed", e)
-                val msg = e.localizedMessage ?: "Agent build failed."
+                Log.e(TAG, "Direct coding failed", e)
+                val msg = e.localizedMessage ?: "Code generation failed."
                 _agentError.value = msg
                 _agentBanner.value = "Failed"
+                _liveCodingState.value = _liveCodingState.value.copy(
+                    phase = LiveCodingPhase.ERROR,
+                    elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L),
+                    errorMessage = msg
+                )
                 _usageStats.value = _usageStats.value.copy(
                     errorCount = _usageStats.value.errorCount + 1,
                     lastError = msg
@@ -716,13 +762,167 @@ class BuilderViewModel(
                     repository.addMessage(
                         projectId = it.id,
                         role = MessageRole.SYSTEM,
-                        content = "Agent failed: $msg"
+                        content = "Generation failed: $msg"
                     )
                 }
             } finally {
                 _isAgentRunning.value = false
                 _isAgentPaused.value = false
             }
+        }
+    }
+
+    private fun submitNormalChat(prompt: String, currentAttachments: List<AttachmentItem>) {
+        val now = System.currentTimeMillis()
+        val userMsgId = "chat_u_${now}"
+        val assistantMsgId = "chat_a_${now + 1}"
+        _promptDraft.value = ""
+        _attachments.value = emptyList()
+        val userMsg = ChatMessage(
+            id = userMsgId,
+            userId = currentUserId,
+            projectId = "normal_chat",
+            role = MessageRole.USER.name,
+            content = prompt,
+            attachmentNames = currentAttachments.map { it.name },
+            createdAt = com.google.firebase.Timestamp.now()
+        )
+        _normalChatMessages.value = _normalChatMessages.value + userMsg
+        _isNormalChatTyping.value = true
+
+        viewModelScope.launch {
+            val cfg = routerConfig.value
+            val startMs = System.currentTimeMillis()
+            try {
+                val provider = buildActiveProvider(cfg)
+                val historyText = _normalChatMessages.value.takeLast(10)
+                    .joinToString("\n") { "${it.roleEnum.name}: ${it.content.take(500)}" }
+                val bitmaps = currentAttachments.mapNotNull { it.imageBitmap }
+                val sb = StringBuilder()
+
+                val placeholder = ChatMessage(
+                    id = assistantMsgId,
+                    userId = currentUserId,
+                    projectId = "normal_chat",
+                    role = MessageRole.ASSISTANT.name,
+                    content = "",
+                    createdAt = com.google.firebase.Timestamp.now()
+                )
+                _normalChatMessages.value = _normalChatMessages.value + placeholder
+
+                val res = provider.generateTextStream(
+                    systemPrompt = "You are ABHI AI, a helpful, concise, friendly AI assistant inside ABHI AI BUILDER. " +
+                        "Answer naturally and directly. Do NOT generate full project scaffolds unless the user selects Android App or Web App.",
+                    userPrompt = "Conversation so far:\n$historyText\n\nUser: $prompt",
+                    images = bitmaps,
+                    maxOutputTokens = 2048,
+                    onResetStream = {
+                        sb.clear()
+                        _normalChatMessages.value = _normalChatMessages.value.map {
+                            if (it.id == assistantMsgId) it.copy(content = "") else it
+                        }
+                    },
+                    onChunk = { delta ->
+                        sb.append(delta)
+                        val partial = sb.toString()
+                        _normalChatMessages.value = _normalChatMessages.value.map {
+                            if (it.id == assistantMsgId) it.copy(content = partial) else it
+                        }
+                    }
+                )
+                val finalReply = res.text.ifBlank { "I'm ready to help! What would you like to discuss or build?" }
+                _normalChatMessages.value = _normalChatMessages.value.map {
+                    if (it.id == assistantMsgId) it.copy(content = finalReply, agentSummary = res.providerLabel) else it
+                }
+                _usageStats.value = _usageStats.value.copy(
+                    requestCount = _usageStats.value.requestCount + 1,
+                    totalCharsReceived = _usageStats.value.totalCharsReceived + finalReply.length,
+                    lastLatencyMs = System.currentTimeMillis() - startMs,
+                    lastProviderLabel = res.providerLabel,
+                    activeProviderLabel = res.providerLabel.substringBefore(" • "),
+                    selectedModelLabel = res.providerLabel.substringAfter(" • ", cfg.geminiModelName),
+                    lastError = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errMsg = e.localizedMessage ?: "Failed to get AI response."
+                _normalChatMessages.value = _normalChatMessages.value.filterNot { it.id == assistantMsgId } +
+                    ChatMessage(
+                        id = "chat_err_${System.currentTimeMillis()}",
+                        userId = currentUserId,
+                        projectId = "normal_chat",
+                        role = MessageRole.SYSTEM.name,
+                        content = errMsg,
+                        createdAt = com.google.firebase.Timestamp.now()
+                    )
+                _usageStats.value = _usageStats.value.copy(
+                    errorCount = _usageStats.value.errorCount + 1,
+                    lastError = errMsg
+                )
+            } finally {
+                _isNormalChatTyping.value = false
+            }
+        }
+    }
+
+    private fun submitImageEdit(
+        prompt: String,
+        currentAttachments: List<AttachmentItem>,
+        sourceBitmap: Bitmap
+    ) {
+        val now = System.currentTimeMillis()
+        val userMsgId = "img_u_$now"
+        val resultMsgId = "img_a_${now + 1}"
+        _promptDraft.value = ""
+        _attachments.value = emptyList()
+        _normalChatMessages.value = _normalChatMessages.value + ChatMessage(
+            id = userMsgId,
+            userId = currentUserId,
+            projectId = "normal_chat",
+            role = MessageRole.USER.name,
+            content = prompt,
+            attachmentNames = currentAttachments.map { it.name },
+            createdAt = com.google.firebase.Timestamp.now()
+        )
+        _isNormalChatTyping.value = true
+
+        viewModelScope.launch {
+            try {
+                val result = ImageEditorService.editImage(sourceBitmap, prompt)
+                result.onSuccess { edited ->
+                    _editedImages.value = _editedImages.value + (resultMsgId to edited.bitmap)
+                    val summary = edited.caption.ifBlank { "Edited image ready — tap Save Image to keep a copy." }
+                    _normalChatMessages.value = _normalChatMessages.value + ChatMessage(
+                        id = resultMsgId,
+                        userId = currentUserId,
+                        projectId = "normal_chat",
+                        role = MessageRole.ASSISTANT.name,
+                        content = summary,
+                        agentSummary = "${edited.modelName} • ${edited.latencyMs}ms",
+                        createdAt = com.google.firebase.Timestamp.now()
+                    )
+                }.onFailure { err ->
+                    val errMsg = err.localizedMessage ?: "Image editing failed."
+                    _normalChatMessages.value = _normalChatMessages.value + ChatMessage(
+                        id = "img_err_${System.currentTimeMillis()}",
+                        userId = currentUserId,
+                        projectId = "normal_chat",
+                        role = MessageRole.SYSTEM.name,
+                        content = errMsg,
+                        createdAt = com.google.firebase.Timestamp.now()
+                    )
+                }
+            } finally {
+                _isNormalChatTyping.value = false
+            }
+        }
+    }
+
+    fun saveEditedImage(outputStream: OutputStream, bitmap: Bitmap) {
+        viewModelScope.launch {
+            val ok = ImageEditorService.saveBitmapToStream(bitmap, outputStream)
+            _snackbarMessage.value = if (ok) "Saved edited image as PNG." else "Failed to save edited image."
         }
     }
 
@@ -741,8 +941,8 @@ class BuilderViewModel(
     }
 
     fun retryLastPrompt() {
-        val last = _lastPromptSent.value ?: return
-        submitPrompt(last)
+        val last = _lastPromptSent.value ?: _liveCodingState.value.prompt.takeIf { it.isNotBlank() } ?: return
+        submitPrompt(rawPrompt = last)
     }
 
     fun selectFile(path: String) {
@@ -769,47 +969,9 @@ class BuilderViewModel(
         }
     }
 
-    fun confirmPendingRun() {
-        val pending = _pendingRunConfirmation.value ?: return
-        _pendingRunConfirmation.value = null
-        submitPrompt(pending.prompt, bypassConfirmation = true)
-    }
-
-    fun dismissPendingRun() {
-        _pendingRunConfirmation.value = null
-    }
-
-    fun saveMultiAgentSettings(settings: MultiAgentSettings) {
-        viewModelScope.launch {
-            _fallbackMultiAgentSettings.value = settings
-            multiAgentConfigStore?.saveSettings(settings)
-            _snackbarMessage.value = "Saved Multi-Agent settings."
-        }
-    }
-
-    fun refreshOpenRouterModels(baseUrlOverride: String? = null, keyDraft: String? = null) {
-        if (_isRefreshingModels.value) return
-        _isRefreshingModels.value = true
-        _modelDiscoveryMessage.value = "Querying OpenRouter /models..."
-        viewModelScope.launch {
-            val baseUrl = baseUrlOverride?.trim()?.ifBlank { null }
-                ?: AiProviderFactory.resolveOpenRouterBaseUrl(routerConfig.value)
-            val key = keyDraft?.trim()?.ifBlank { null }
-                ?: AiProviderFactory.resolveOpenRouterApiKey(routerConfigStore.getOpenRouterKey())
-            modelDiscovery.fetchModels(baseUrl = baseUrl, apiKey = key)
-                .onSuccess { models ->
-                    _discoveredModels.value = models
-                    _modelDiscoveryMessage.value = "Loaded ${models.size} authorized model(s) from OpenRouter."
-                }
-                .onFailure { err ->
-                    _modelDiscoveryMessage.value = err.localizedMessage ?: "Failed to fetch models."
-                }
-            _isRefreshingModels.value = false
-        }
-    }
-
     private fun handleFallbackEvent(fromLabel: String, toLabel: String, reason: String) {
         _agentBanner.value = "Switching to $toLabel..."
+        _liveCodingState.value = _liveCodingState.value.copy(providerLabel = toLabel)
         _usageStats.value = _usageStats.value.copy(
             fallbackCount = _usageStats.value.fallbackCount + 1,
             activeProviderLabel = "OpenRouter (Backup)",
@@ -825,7 +987,7 @@ class BuilderViewModel(
             config = cfg,
             routerApiKey = routerConfigStore.getRouterKey(),
             vaultOpenRouterKey = routerConfigStore.getOpenRouterKey(),
-            allowSendingAttachmentsToBackup = multiAgentSettings.value.allowSendingFilesToBackupProviders,
+            allowSendingAttachmentsToBackup = false,
             onFallbackTriggered = ::handleFallbackEvent
         )
     }
@@ -885,7 +1047,7 @@ class BuilderViewModel(
                     onResetStream = {},
                     onChunk = {}
                 )
-                val updated = AgentOrchestrator.stripOuterCodeFence(res.text)
+                val updated = DirectStreamParser.stripOuterCodeFence(res.text)
                 if (updated.isNotBlank()) {
                     repository.upsertProjectFile(pid, file.path, file.language, updated, file.version + 1L)
                     onEdited(updated)
@@ -1245,11 +1407,89 @@ class BuilderViewModel(
     }
 
     fun openHtmlLab() {
+        _isEnvOpen.value = false
         _isHtmlLabOpen.value = true
     }
 
     fun closeHtmlLab() {
         _isHtmlLabOpen.value = false
+    }
+
+    fun openEnv() {
+        _isHtmlLabOpen.value = false
+        _isEnvOpen.value = true
+    }
+
+    fun closeEnv() {
+        _isEnvOpen.value = false
+    }
+
+    fun clearPublishState() {
+        _publishState.value = PublishState()
+    }
+
+    fun exportStandaloneHtml(outputStream: OutputStream) {
+        val projectFiles = files.value
+        val bundle = PublishService.buildStandaloneHtmlBundle(projectFiles)
+        if (bundle == null) {
+            _snackbarMessage.value = "No index.html found to export as standalone HTML."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                outputStream.use { os ->
+                    os.write(bundle.toByteArray(Charsets.UTF_8))
+                }
+                _snackbarMessage.value = "Exported standalone HTML bundle."
+            } catch (e: Exception) {
+                _snackbarMessage.value = e.localizedMessage ?: "Standalone HTML export failed."
+            }
+        }
+    }
+
+    fun publishToWebhook(endpointUrl: String) {
+        val project = activeProjectOrNull()
+        val projectFiles = files.value
+        if (project == null || projectFiles.isEmpty()) {
+            _publishState.value = PublishState(
+                status = PublishStatus.ERROR,
+                message = "Generate project files before publishing."
+            )
+            return
+        }
+        val validated = PublishService.validateWebhookUrl(endpointUrl)
+        if (validated.isFailure) {
+            _publishState.value = PublishState(
+                status = PublishStatus.ERROR,
+                message = validated.exceptionOrNull()?.message ?: "Enter a valid HTTPS deploy URL."
+            )
+            return
+        }
+        _publishState.value = PublishState(
+            status = PublishStatus.DEPLOYING,
+            message = "Uploading sanitized project bundle..."
+        )
+        viewModelScope.launch {
+            val redactionValues = getPreviewSecretsToRedact()
+            val result = PublishService.deployToWebhook(
+                endpointUrl = endpointUrl,
+                project = project,
+                files = projectFiles,
+                envKeys = envKeys.value,
+                secretValuesToRedact = redactionValues
+            )
+            result.onSuccess { state ->
+                _publishState.value = state
+                if (state.status == PublishStatus.DEPLOYED) {
+                    _snackbarMessage.value = "Published live via configured endpoint."
+                }
+            }.onFailure { err ->
+                _publishState.value = PublishState(
+                    status = PublishStatus.ERROR,
+                    message = err.localizedMessage ?: "Network error while publishing to endpoint."
+                )
+            }
+        }
     }
 
     fun saveHtmlLabCode(code: String) {
@@ -1332,7 +1572,7 @@ class BuilderViewModel(
                     onResetStream = {},
                     onChunk = {}
                 )
-                val proposed = AgentOrchestrator.stripOuterCodeFence(res.text)
+                val proposed = DirectStreamParser.stripOuterCodeFence(res.text)
                 if (proposed.isBlank()) {
                     _htmlLabAiProposal.value = UiState.Error("AI returned empty HTML.")
                 } else {

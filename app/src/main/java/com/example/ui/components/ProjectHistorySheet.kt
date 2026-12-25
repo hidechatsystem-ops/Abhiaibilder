@@ -379,7 +379,7 @@ fun ProjectHistorySheet(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProjectTypeSelectorRow(
                         selectedType = newProjectType,
-                        onSelectType = { newProjectType = it },
+                        onSelectType = { if (it != null) newProjectType = it },
                         compact = true
                     )
                     OutlinedTextField(

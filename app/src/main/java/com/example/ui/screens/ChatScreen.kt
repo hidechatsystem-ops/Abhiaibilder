@@ -61,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.ai.RequestClassifier
 import com.example.data.model.AttachmentItem
 import com.example.data.model.ChatMessage
 import com.example.data.model.MessageRole
@@ -96,6 +95,13 @@ private val androidStarterPrompts = listOf(
     "Build a native Android notes & checklist app in Kotlin + Compose with search bar, tag filters, and clean light Material 3 design."
 )
 
+private val normalStarterPrompts = listOf(
+    "Hi! What can you help me with today?",
+    "Explain the difference between Kotlin Coroutines and Flow in simple words.",
+    "Attach an image and ask: 'Change the background to a bright studio gradient.'",
+    "Select Android App or Web App below whenever you're ready to build a full project."
+)
+
 @Composable
 fun ChatScreen(
     activeProject: Project?,
@@ -109,13 +115,32 @@ fun ChatScreen(
     onAttachUri: (android.net.Uri) -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onOpenTrace: () -> Unit,
-    selectedProjectType: ProjectType = ProjectType.WEB,
-    onSelectProjectType: (ProjectType) -> Unit = {},
+    selectedProjectType: ProjectType? = null,
+    onSelectProjectType: (ProjectType?) -> Unit = {},
     hasProjectHtml: Boolean = false,
-    onSendToHtmlLab: () -> Unit = {}
+    onSendToHtmlLab: () -> Unit = {},
+    normalChatMessages: List<ChatMessage> = emptyList(),
+    isNormalChatTyping: Boolean = false,
+    editedImages: Map<String, android.graphics.Bitmap> = emptyMap(),
+    onSaveEditedImage: (java.io.OutputStream, android.graphics.Bitmap) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    var pendingSaveBitmap = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+
+    val saveImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        val bmp = pendingSaveBitmap.value
+        pendingSaveBitmap.value = null
+        if (uri != null && bmp != null) {
+            context.contentResolver.openOutputStream(uri)?.let { os ->
+                onSaveEditedImage(os, bmp)
+            }
+        }
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -125,9 +150,11 @@ fun ChatScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) onAttachUri(uri) }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    val displayedMessages = if (selectedProjectType == null) normalChatMessages else messages
+
+    LaunchedEffect(displayedMessages.size, isNormalChatTyping) {
+        if (displayedMessages.isNotEmpty()) {
+            listState.animateScrollToItem(displayedMessages.size - 1)
         }
     }
 
@@ -145,7 +172,7 @@ fun ChatScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (messages.isEmpty()) {
+            if (displayedMessages.isEmpty()) {
                 item {
                     HeroWelcomeCard(
                         project = activeProject,
@@ -155,12 +182,41 @@ fun ChatScreen(
                     )
                 }
             } else {
-                items(messages, key = { it.id }) { msg ->
+                items(displayedMessages, key = { it.id }) { msg ->
+                    val editedBmp = editedImages[msg.id]
                     ChatBubble(
                         message = msg,
+                        editedBitmap = editedBmp,
+                        onSaveEditedBitmap = if (editedBmp != null) {
+                            {
+                                pendingSaveBitmap.value = editedBmp
+                                saveImageLauncher.launch("abhi-edited-${msg.createdAt?.toDate()?.time ?: System.currentTimeMillis()}.png")
+                            }
+                        } else null,
                         showSendToLab = msg.roleEnum == MessageRole.ASSISTANT && selectedProjectType == ProjectType.WEB && hasProjectHtml,
                         onSendToHtmlLab = onSendToHtmlLab
                     )
+                }
+            }
+
+            if (isNormalChatTyping) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = CanvasWhite,
+                        modifier = Modifier
+                            .border(1.dp, BorderHairline, RoundedCornerShape(16.dp))
+                            .testTag("chat_typing_indicator")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(Modifier.size(16.dp), color = BrandViolet, strokeWidth = 2.dp)
+                            Text("ABHI AI is thinking...", style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                        }
+                    }
                 }
             }
 
@@ -237,16 +293,17 @@ fun ChatScreen(
                             onValueChange = onPromptChange,
                             placeholder = {
                                 Text(
-                                    if (messages.isEmpty()) {
-                                        if (selectedProjectType == ProjectType.ANDROID)
-                                            "Describe the Android App (Kotlin + Compose) you want to build..."
-                                        else
-                                            "Describe the Website (HTML/CSS/JS or React) you want to build..."
-                                    } else {
-                                        if (selectedProjectType == ProjectType.ANDROID)
-                                            "Ask for Android Compose edits (e.g. 'Add a Profile screen & bottom nav')..."
-                                        else
-                                            "Ask for website edits (e.g. 'Add a pricing section', 'Switch theme to blue')..."
+                                    when {
+                                        attachments.any { it.imageBitmap != null } && selectedProjectType == null ->
+                                            "Describe how to edit this image, or ask a question about it..."
+                                        selectedProjectType == ProjectType.ANDROID ->
+                                            if (messages.isEmpty()) "Describe the Android App (Kotlin + Compose) to build..."
+                                            else "Ask for Android Compose edits..."
+                                        selectedProjectType == ProjectType.WEB ->
+                                            if (messages.isEmpty()) "Describe the Website (HTML/CSS/JS or React) to build..."
+                                            else "Ask for website edits (e.g. 'Add a pricing section')..."
+                                        else ->
+                                            "Ask anything, chat normally, or attach an image to edit..."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = InkMuted
@@ -314,48 +371,27 @@ fun ChatScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkMuted
                                 )
-                                if (promptDraft.trim().length >= 8) {
-                                    val liveClass = RequestClassifier.classify(
-                                        prompt = promptDraft,
-                                        hasAttachments = attachments.isNotEmpty(),
-                                        selectedProjectType = selectedProjectType
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(BrandVioletMist)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            .testTag("live_complexity_badge")
-                                    ) {
-                                        Text(
-                                            text = liveClass.complexity.badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = BrandViolet,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
                             }
 
+                            val canSend = promptDraft.isNotBlank() && !isAgentRunning && !isNormalChatTyping
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (promptDraft.isNotBlank() && !isAgentRunning)
+                                        if (canSend)
                                             Brush.linearGradient(listOf(BrandViolet, BrandBlue))
                                         else
                                             Brush.linearGradient(listOf(BorderHairline, BorderHairline))
                                     )
                                     .clickable(
-                                        enabled = promptDraft.isNotBlank() && !isAgentRunning,
+                                        enabled = canSend,
                                         onClick = onSend
                                     )
                                     .testTag("send_prompt_button"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (isAgentRunning) {
+                                if (isAgentRunning || isNormalChatTyping) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
                                         color = BrandViolet,
@@ -365,7 +401,7 @@ fun ChatScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.Send,
                                         contentDescription = "Send prompt",
-                                        tint = if (promptDraft.isNotBlank()) Color.White else InkMuted,
+                                        tint = if (canSend) Color.White else InkMuted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -381,11 +417,15 @@ fun ChatScreen(
 @Composable
 private fun HeroWelcomeCard(
     project: Project?,
-    selectedType: ProjectType,
+    selectedType: ProjectType?,
     providerLabel: String,
     onSelectStarter: (String) -> Unit
 ) {
-    val activeStarters = if (selectedType == ProjectType.ANDROID) androidStarterPrompts else webStarterPrompts
+    val activeStarters = when (selectedType) {
+        ProjectType.ANDROID -> androidStarterPrompts
+        ProjectType.WEB -> webStarterPrompts
+        null -> normalStarterPrompts
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -417,16 +457,26 @@ private fun HeroWelcomeCard(
                     AbhiBrandLogo(size = 38.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (project != null) "Building: ${project.name}" else "Welcome to ABHI AI BUILDER",
+                            text = when {
+                                selectedType == null -> "Welcome to ABHI AI"
+                                project != null -> "Building: ${project.name}"
+                                else -> "Welcome to ABHI AI BUILDER"
+                            },
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "Choose Android App or Website below, then describe what to build.",
+                            text = when (selectedType) {
+                                null -> "Chat normally, attach an image to edit, or select Android/Web below to build."
+                                ProjectType.ANDROID -> "Android Build Mode active — generates Kotlin + Jetpack Compose."
+                                ProjectType.WEB -> "Web Build Mode active — generates responsive web files & live preview."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
                     }
-                    ProjectTypeBadge(type = selectedType)
+                    if (selectedType != null) {
+                        ProjectTypeBadge(type = selectedType)
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -436,14 +486,22 @@ private fun HeroWelcomeCard(
                     InfoChip(Icons.Outlined.AutoAwesome, providerLabel)
                     InfoChip(
                         Icons.Outlined.Smartphone,
-                        if (selectedType == ProjectType.ANDROID) "Kotlin + Compose Output" else "ABHI Live Browser"
+                        when (selectedType) {
+                            ProjectType.ANDROID -> "Kotlin + Compose Output"
+                            ProjectType.WEB -> "ABHI Live Browser"
+                            null -> "Normal Chat • Image Edit"
+                        }
                     )
                 }
             }
         }
 
         Text(
-            text = if (selectedType == ProjectType.ANDROID) "Android App starter prompts" else "Website starter prompts",
+            text = when (selectedType) {
+                ProjectType.ANDROID -> "Android App starter prompts"
+                ProjectType.WEB -> "Website starter prompts"
+                null -> "Try asking or editing an image"
+            },
             style = MaterialTheme.typography.titleSmall,
             color = InkMuted,
             modifier = Modifier.padding(start = 4.dp)
@@ -487,6 +545,8 @@ private fun HeroWelcomeCard(
 @Composable
 private fun ChatBubble(
     message: ChatMessage,
+    editedBitmap: android.graphics.Bitmap? = null,
+    onSaveEditedBitmap: (() -> Unit)? = null,
     showSendToLab: Boolean = false,
     onSendToHtmlLab: () -> Unit = {}
 ) {
@@ -527,18 +587,52 @@ private fun ChatBubble(
                     ) {
                         AbhiBrandLogo(size = 18.dp)
                         Text(
-                            "ABHI Agent",
+                            "ABHI AI",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = BrandViolet
                         )
                     }
                 }
-                Text(
-                    text = message.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface
-                )
+                if (editedBitmap != null) {
+                    Image(
+                        bitmap = editedBitmap.asImageBitmap(),
+                        contentDescription = "Edited image result",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, BorderHairline, RoundedCornerShape(12.dp))
+                            .testTag("chat_edited_image_preview")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (onSaveEditedBitmap != null) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = BrandVioletMist,
+                            modifier = Modifier
+                                .border(1.dp, BrandVioletSoft, RoundedCornerShape(10.dp))
+                                .clickable(onClick = onSaveEditedBitmap)
+                                .testTag("chat_save_edited_image_button")
+                        ) {
+                            Text(
+                                text = "Save Image (PNG)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BrandViolet,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+                if (message.content.isNotBlank()) {
+                    Text(
+                        text = message.content,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 if (message.attachmentNames.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
                     Text(

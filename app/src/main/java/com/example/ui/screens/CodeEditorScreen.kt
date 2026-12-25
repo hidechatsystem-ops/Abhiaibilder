@@ -498,40 +498,40 @@ fun CodeEditorScreen(
     }
 }
 
-internal class SyntaxHighlightTransformation(private val language: String) : VisualTransformation {
-    private val keywordRegex = Regex(
-        "\\b(const|let|var|function|return|if|else|for|while|switch|case|break|import|export|from|default|class|extends|new|async|await|try|catch|finally|def|final|void|Widget|State|StatelessWidget|StatefulWidget|override|true|false|null|none|None|True|False)\\b"
+internal fun highlightCodeSyntax(raw: String, language: String): AnnotatedString {
+    if (raw.length > 25_000) return AnnotatedString(raw)
+    val keywordRegex = Regex(
+        "\\b(const|let|var|function|return|if|else|for|while|switch|case|break|import|export|from|default|class|extends|new|async|await|try|catch|finally|def|final|fun|val|data|object|sealed|interface|Composable|override|true|false|null|none|None|True|False|package)\\b"
     )
-    private val stringRegex = Regex("""("[^"\n]*"|'[^'\n]*'|`[^`]*`)""")
-    private val commentRegex = Regex("""(//[^\n]*|/\*[\s\S]*?\*/|#[^\n]*|<!--[\s\S]*?-->)""")
-    private val numberRegex = Regex("""\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|dp|sp)?\b""")
-    private val tagRegex = Regex("""</?[a-zA-Z][a-zA-Z0-9\-]*""")
+    val stringRegex = Regex("""("[^"\n]*"|'[^'\n]*'|`[^`]*`)""")
+    val commentRegex = Regex("""(//[^\n]*|/\*[\s\S]*?\*/|#[^\n]*|<!--[\s\S]*?-->)""")
+    val numberRegex = Regex("""\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|dp|sp)?\b""")
+    val tagRegex = Regex("""</?[a-zA-Z][a-zA-Z0-9\-]*""")
 
-    override fun filter(text: AnnotatedString): TransformedText {
-        val raw = text.text
-        // Cap highlighting length for ultra-smooth 60fps typing on huge files
-        if (raw.length > 25_000) return TransformedText(text, OffsetMapping.Identity)
-
-        val annotated = buildAnnotatedString {
-            append(raw)
-            keywordRegex.findAll(raw).forEach { m ->
-                addStyle(SpanStyle(color = CodeKeyword, fontWeight = FontWeight.Medium), m.range.first, m.range.last + 1)
-            }
-            if (language.equals("html", true) || language.equals("xml", true) || language.equals("jsx", true) || language.equals("tsx", true)) {
-                tagRegex.findAll(raw).forEach { m ->
-                    addStyle(SpanStyle(color = CodeTag), m.range.first, m.range.last + 1)
-                }
-            }
-            numberRegex.findAll(raw).forEach { m ->
-                addStyle(SpanStyle(color = CodeNumber), m.range.first, m.range.last + 1)
-            }
-            stringRegex.findAll(raw).forEach { m ->
-                addStyle(SpanStyle(color = CodeString), m.range.first, m.range.last + 1)
-            }
-            commentRegex.findAll(raw).forEach { m ->
-                addStyle(SpanStyle(color = CodeComment), m.range.first, m.range.last + 1)
+    return buildAnnotatedString {
+        append(raw)
+        keywordRegex.findAll(raw).forEach { m ->
+            addStyle(SpanStyle(color = CodeKeyword, fontWeight = FontWeight.Medium), m.range.first, m.range.last + 1)
+        }
+        if (language.equals("html", true) || language.equals("xml", true) || language.equals("jsx", true) || language.equals("tsx", true)) {
+            tagRegex.findAll(raw).forEach { m ->
+                addStyle(SpanStyle(color = CodeTag), m.range.first, m.range.last + 1)
             }
         }
-        return TransformedText(annotated, OffsetMapping.Identity)
+        numberRegex.findAll(raw).forEach { m ->
+            addStyle(SpanStyle(color = CodeNumber), m.range.first, m.range.last + 1)
+        }
+        stringRegex.findAll(raw).forEach { m ->
+            addStyle(SpanStyle(color = CodeString), m.range.first, m.range.last + 1)
+        }
+        commentRegex.findAll(raw).forEach { m ->
+            addStyle(SpanStyle(color = CodeComment), m.range.first, m.range.last + 1)
+        }
+    }
+}
+
+internal class SyntaxHighlightTransformation(private val language: String) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        return TransformedText(highlightCodeSyntax(text.text, language), OffsetMapping.Identity)
     }
 }

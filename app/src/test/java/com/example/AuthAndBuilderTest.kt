@@ -121,7 +121,7 @@ class AuthAndBuilderTest {
         )
         val issues = CodeValidator.validateProjectFiles(badFiles, ProjectFramework.HTML_JS)
         assertTrue(issues.any { it.message.contains("Unclosed <script>", ignoreCase = true) })
-        assertTrue(issues.any { it.message.contains("OpenAI/API secret", ignoreCase = true) })
+        assertTrue(issues.any { it.message.contains("API secret key", ignoreCase = true) })
         assertTrue(issues.any { it.message.contains("Invalid JSON", ignoreCase = true) })
     }
 

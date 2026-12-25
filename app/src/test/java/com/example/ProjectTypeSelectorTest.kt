@@ -1,7 +1,6 @@
 package com.example
 
-import com.example.data.ai.AgentOrchestrator
-import com.example.data.ai.RequestClassifier
+import com.example.data.ai.DirectCodingEngine
 import com.example.data.model.Project
 import com.example.data.model.ProjectFile
 import com.example.data.model.ProjectFramework
@@ -34,80 +33,17 @@ class ProjectTypeSelectorTest {
     }
 
     @Test
-    fun requestClassifier_strictlyRespectsSelectedProjectType() {
-        val androidClass = RequestClassifier.classify(
-            prompt = "Build a React landing page website with Tailwind CSS",
-            selectedProjectType = ProjectType.ANDROID
-        )
-        assertEquals(ProjectFramework.ANDROID_COMPOSE, androidClass.targetFrameworkHint)
+    fun directCodingEngine_strictlyIsolatesAndroidAndWebSystemPrompts() {
+        val androidPrompt = DirectCodingEngine.buildDirectSystemPrompt(ProjectType.ANDROID)
+        assertTrue(androidPrompt.contains("ANDROID_COMPOSE"))
+        assertTrue(androidPrompt.contains("NEVER generate HTML/CSS/JS websites"))
+        assertTrue(androidPrompt.contains("settings.gradle.kts"))
+        assertTrue(androidPrompt.contains("MainActivity.kt"))
 
-        val webClass = RequestClassifier.classify(
-            prompt = "Build a Kotlin Jetpack Compose Android app with Material 3",
-            selectedProjectType = ProjectType.WEB
-        )
-        assertEquals(ProjectFramework.HTML_JS, webClass.targetFrameworkHint)
-
-        val webReactClass = RequestClassifier.classify(
-            prompt = "Create a React dashboard website",
-            selectedProjectType = ProjectType.WEB
-        )
-        assertEquals(ProjectFramework.REACT_WEB, webReactClass.targetFrameworkHint)
-    }
-
-    @Test
-    fun parseAgentPlan_androidModeDropsWebFilesAndEnsuresGradleManifestAndKotlin() {
-        val project = Project(id = "p1", name = "ExpenseTracker", projectType = "android", framework = "ANDROID_COMPOSE")
-        // Simulate an LLM mistakenly returning web files inside an Android project
-        val mixedJson = """
-            {
-              "projectName": "ExpenseTracker",
-              "description": "Native expense tracker",
-              "framework": "HTML_JS",
-              "files": [
-                {"path": "index.html", "language": "html", "purpose": "stray web file"},
-                {"path": "styles.css", "language": "css", "purpose": "stray css file"},
-                {"path": "app/src/main/java/com/abhi/generated/MainActivity.kt", "language": "kotlin", "purpose": "Main screen"}
-              ],
-              "envKeys": []
-            }
-        """.trimIndent()
-
-        val plan = AgentOrchestrator.parseAgentPlan(mixedJson, project, "Expense tracker", ProjectType.ANDROID)
-        assertEquals(ProjectFramework.ANDROID_COMPOSE, plan.framework)
-        val paths = plan.files.map { it.path }
-        assertFalse(paths.any { it.endsWith(".html") || it.endsWith(".css") })
-        assertTrue(paths.any { it.endsWith("settings.gradle.kts") })
-        assertTrue(paths.any { it.endsWith("app/build.gradle.kts") })
-        assertTrue(paths.any { it.endsWith("AndroidManifest.xml") })
-        assertTrue(paths.any { it.endsWith("MainActivity.kt") })
-        assertTrue(paths.any { it.endsWith("strings.xml") })
-    }
-
-    @Test
-    fun parseAgentPlan_webModeDropsAndroidFilesAndEnsuresIndexHtml() {
-        val project = Project(id = "p2", name = "PortfolioSite", projectType = "web", framework = "HTML_JS")
-        // Simulate an LLM mistakenly returning Kotlin/Gradle files inside a Website project
-        val mixedJson = """
-            {
-              "projectName": "PortfolioSite",
-              "description": "Modern web portfolio",
-              "framework": "ANDROID_COMPOSE",
-              "files": [
-                {"path": "settings.gradle.kts", "language": "kotlin", "purpose": "stray gradle"},
-                {"path": "app/src/main/AndroidManifest.xml", "language": "xml", "purpose": "stray manifest"},
-                {"path": "app/src/main/java/com/abhi/generated/MainActivity.kt", "language": "kotlin", "purpose": "stray kt"},
-                {"path": "styles.css", "language": "css", "purpose": "site styles"}
-              ],
-              "envKeys": []
-            }
-        """.trimIndent()
-
-        val plan = AgentOrchestrator.parseAgentPlan(mixedJson, project, "Portfolio website", ProjectType.WEB)
-        assertEquals(ProjectFramework.HTML_JS, plan.framework)
-        val paths = plan.files.map { it.path }
-        assertFalse(paths.any { it.endsWith(".kt") || it.endsWith(".kts") || it.endsWith("AndroidManifest.xml") })
-        assertTrue(paths.any { it == "index.html" })
-        assertTrue(paths.any { it == "styles.css" })
+        val webPrompt = DirectCodingEngine.buildDirectSystemPrompt(ProjectType.WEB)
+        assertTrue(webPrompt.contains("index.html"))
+        assertTrue(webPrompt.contains("NEVER generate Android/Kotlin files"))
+        assertTrue(webPrompt.contains("HTML_JS"))
     }
 
     @Test

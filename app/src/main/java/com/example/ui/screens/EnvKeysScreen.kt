@@ -205,7 +205,7 @@ fun EnvKeysScreen(
                 EmptyWorkspaceCard(
                     icon = Icons.Outlined.Key,
                     title = "No external API keys required",
-                    subtitle = "When an AI-generated project needs GEMINI_API_KEY, OPENAI_API_KEY, SUPABASE_URL, or custom endpoints, they appear here automatically."
+                    subtitle = "When an AI-generated project needs GEMINI_API_KEY, OPENROUTER_API_KEY, SUPABASE_URL, or custom endpoints, they appear here automatically."
                 )
             }
         } else {
