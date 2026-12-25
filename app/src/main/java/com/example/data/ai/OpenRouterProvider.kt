@@ -62,6 +62,19 @@ object OpenRouterEnvConfig {
             v.equals("REPLACE_ME", ignoreCase = true)
     }
 
+    /**
+     * Rejects blank values, template placeholders, whitespace, and accidentally pasted URLs
+     * (e.g. `https://openrouter.ai/api/v1`) from being sent as an OpenRouter model identifier.
+     */
+    fun isInvalidModelId(value: String): Boolean {
+        val v = value.trim()
+        return isPlaceholder(v) ||
+            v.contains("://") ||
+            v.startsWith("http:", ignoreCase = true) ||
+            v.startsWith("https:", ignoreCase = true) ||
+            v.any { it.isWhitespace() }
+    }
+
     val envApiKey: String
         get() = try {
             val v = cleanValue(BuildConfig.OPENROUTER_API_KEY)
@@ -70,18 +83,26 @@ object OpenRouterEnvConfig {
             ""
         }
 
-    val envModel: String
+    val rawEnvModel: String
         get() = try {
-            val v = cleanValue(BuildConfig.OPENROUTER_MODEL)
-            if (isPlaceholder(v)) DEFAULT_MODEL else v
+            cleanValue(BuildConfig.OPENROUTER_MODEL)
         } catch (_: Throwable) {
-            DEFAULT_MODEL
+            ""
+        }
+
+    val hasInvalidEnvModel: Boolean
+        get() = rawEnvModel.isNotEmpty() && !isPlaceholder(rawEnvModel) && isInvalidModelId(rawEnvModel)
+
+    val envModel: String
+        get() {
+            val v = rawEnvModel
+            return if (isInvalidModelId(v)) DEFAULT_MODEL else v
         }
 
     val envBaseUrl: String
         get() = try {
             val v = cleanValue(BuildConfig.OPENROUTER_BASE_URL)
-            if (isPlaceholder(v)) DEFAULT_BASE_URL else v
+            if (isPlaceholder(v) || !v.contains("://")) DEFAULT_BASE_URL else v
         } catch (_: Throwable) {
             DEFAULT_BASE_URL
         }

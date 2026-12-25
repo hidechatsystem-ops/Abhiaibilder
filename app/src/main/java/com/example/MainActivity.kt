@@ -656,7 +656,12 @@ private fun BuilderWorkspace(
                                             normalChatMessages = normalChatMessages,
                                             isNormalChatTyping = isNormalChatTyping,
                                             editedImages = editedImages,
-                                            onSaveEditedImage = viewModel::saveEditedImage
+                                            onSaveEditedImage = viewModel::saveEditedImage,
+                                            onRetryNormalChat = viewModel::retryLastNormalChat,
+                                            onOpenApiSettings = {
+                                                viewModel.clearRouterTestState()
+                                                showRouterDialog = true
+                                            }
                                         )
                                         AppTab.CODING -> LiveCodingScreen(
                                             state = liveCodingState,

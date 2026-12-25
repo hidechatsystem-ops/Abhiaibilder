@@ -160,26 +160,55 @@ class RouterConfigStore(
     private val keyRetries = intPreferencesKey("max_retries")
 
     val configFlow: Flow<CustomRouterConfig> = context.applicationContext.routerDataStore.data.map { prefs ->
+        val savedBaseUrl = prefs[keyBaseUrl].orEmpty().trim()
         val rawProvider = prefs[keyProvider]
-        val provider = AiProviderType.entries.firstOrNull { it.name == rawProvider }
+        val parsedProvider = AiProviderType.entries.firstOrNull { it.name == rawProvider }
             ?: AiProviderType.FIREBASE_GEMINI
+        // Never allow an unconfigured Custom API Router (empty Base URL) to block AI chat.
+        val effectiveProvider = if (parsedProvider == AiProviderType.CUSTOM_ROUTER && savedBaseUrl.isBlank()) {
+            AiProviderType.FIREBASE_GEMINI
+        } else {
+            parsedProvider
+        }
         val geminiModel = prefs[keyGeminiModel].orEmpty()
             .ifBlank { com.example.data.model.GeminiModelOption.HYDROGEN.modelId }
+        val savedOrModel = prefs[keyOpenRouterModel].orEmpty().trim()
+        val safeOrModel = if (com.example.data.ai.OpenRouterEnvConfig.isInvalidModelId(savedOrModel)) "" else savedOrModel
         val envOpenRouterConfigured = com.example.data.ai.OpenRouterEnvConfig.envApiKey.isNotBlank()
         CustomRouterConfig(
-            providerType = provider,
+            providerType = effectiveProvider,
             geminiModelName = geminiModel,
-            openRouterModelName = prefs[keyOpenRouterModel].orEmpty(),
-            openRouterBaseUrl = prefs[keyOpenRouterBaseUrl].orEmpty(),
-            baseUrl = prefs[keyBaseUrl].orEmpty(),
+            openRouterModelName = safeOrModel,
+            openRouterBaseUrl = prefs[keyOpenRouterBaseUrl].orEmpty().trim(),
+            baseUrl = savedBaseUrl,
             authHeaderName = prefs[keyAuthHeader].orEmpty().ifBlank { "Authorization" },
             authScheme = prefs[keyAuthScheme].orEmpty().ifBlank { "Bearer" },
-            modelName = prefs[keyModel].orEmpty(),
+            modelName = prefs[keyModel].orEmpty().trim(),
             timeoutSeconds = (prefs[keyTimeout] ?: 45).coerceIn(10, 120),
             maxRetries = (prefs[keyRetries] ?: 1).coerceIn(0, 3),
             hasRouterKey = vault.hasSecret(SecretVault.ROUTER_SCOPE, SecretVault.ROUTER_API_KEY_NAME),
             hasOpenRouterKey = envOpenRouterConfigured || vault.hasSecret(SecretVault.ROUTER_SCOPE, SecretVault.OPENROUTER_API_KEY_NAME)
         )
+    }
+
+    /**
+     * Persists the auto-heal when an older session stored CUSTOM_ROUTER with an empty Base URL,
+     * or stored a URL inside openrouter_model_name.
+     */
+    suspend fun healUnconfiguredProviders() {
+        context.applicationContext.routerDataStore.edit { prefs ->
+            val rawProvider = prefs[keyProvider]
+            val savedBaseUrl = prefs[keyBaseUrl].orEmpty().trim()
+            if (rawProvider == AiProviderType.CUSTOM_ROUTER.name && savedBaseUrl.isBlank()) {
+                prefs[keyProvider] = AiProviderType.FIREBASE_GEMINI.name
+                Log.i("RouterConfigStore", "Auto-healed unconfigured CUSTOM_ROUTER back to FIREBASE_GEMINI.")
+            }
+            val savedOrModel = prefs[keyOpenRouterModel].orEmpty().trim()
+            if (savedOrModel.isNotEmpty() && com.example.data.ai.OpenRouterEnvConfig.isInvalidModelId(savedOrModel)) {
+                prefs[keyOpenRouterModel] = ""
+                Log.i("RouterConfigStore", "Cleared invalid URL saved in openrouter_model_name.")
+            }
+        }
     }
 
     suspend fun saveConfig(
@@ -193,13 +222,21 @@ class RouterConfigStore(
         if (!newOpenRouterKey.isNullOrBlank()) {
             vault.saveSecret(SecretVault.ROUTER_SCOPE, SecretVault.OPENROUTER_API_KEY_NAME, newOpenRouterKey)
         }
+        val cleanBaseUrl = config.baseUrl.trim()
+        val safeProvider = if (config.providerType == AiProviderType.CUSTOM_ROUTER && cleanBaseUrl.isBlank()) {
+            AiProviderType.FIREBASE_GEMINI
+        } else {
+            config.providerType
+        }
+        val cleanOrModel = config.openRouterModelName.trim()
+        val safeOrModel = if (com.example.data.ai.OpenRouterEnvConfig.isInvalidModelId(cleanOrModel)) "" else cleanOrModel
         context.applicationContext.routerDataStore.edit { prefs ->
-            prefs[keyProvider] = config.providerType.name
+            prefs[keyProvider] = safeProvider.name
             prefs[keyGeminiModel] = config.geminiModelName.trim()
                 .ifBlank { com.example.data.model.GeminiModelOption.HYDROGEN.modelId }
-            prefs[keyOpenRouterModel] = config.openRouterModelName.trim()
+            prefs[keyOpenRouterModel] = safeOrModel
             prefs[keyOpenRouterBaseUrl] = config.openRouterBaseUrl.trim()
-            prefs[keyBaseUrl] = config.baseUrl.trim()
+            prefs[keyBaseUrl] = cleanBaseUrl
             prefs[keyAuthHeader] = config.authHeaderName.trim().ifBlank { "Authorization" }
             prefs[keyAuthScheme] = config.authScheme.trim()
             prefs[keyModel] = config.modelName.trim()

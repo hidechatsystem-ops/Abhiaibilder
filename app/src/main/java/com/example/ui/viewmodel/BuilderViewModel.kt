@@ -186,6 +186,14 @@ class BuilderViewModel(
     val editedImages: StateFlow<Map<String, Bitmap>> = _editedImages.asStateFlow()
 
     private var agentJob: Job? = null
+    private var lastNormalPrompt: String? = null
+    private var lastNormalAttachments: List<AttachmentItem> = emptyList()
+
+    init {
+        viewModelScope.launch {
+            runCatching { routerConfigStore.healUnconfiguredProviders() }
+        }
+    }
 
     val userProfile: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
         .catch { err ->
@@ -772,7 +780,15 @@ class BuilderViewModel(
         }
     }
 
+    fun retryLastNormalChat() {
+        val last = lastNormalPrompt ?: return
+        if (_isNormalChatTyping.value || _isAgentRunning.value) return
+        submitNormalChat(last, lastNormalAttachments)
+    }
+
     private fun submitNormalChat(prompt: String, currentAttachments: List<AttachmentItem>) {
+        lastNormalPrompt = prompt
+        lastNormalAttachments = currentAttachments
         val now = System.currentTimeMillis()
         val userMsgId = "chat_u_${now}"
         val assistantMsgId = "chat_a_${now + 1}"
@@ -834,14 +850,17 @@ class BuilderViewModel(
                 _normalChatMessages.value = _normalChatMessages.value.map {
                     if (it.id == assistantMsgId) it.copy(content = finalReply, agentSummary = res.providerLabel) else it
                 }
+                val usedOpenRouter = res.providerLabel.startsWith("OpenRouter", ignoreCase = true)
                 _usageStats.value = _usageStats.value.copy(
                     requestCount = _usageStats.value.requestCount + 1,
                     totalCharsReceived = _usageStats.value.totalCharsReceived + finalReply.length,
                     lastLatencyMs = System.currentTimeMillis() - startMs,
                     lastProviderLabel = res.providerLabel,
-                    activeProviderLabel = res.providerLabel.substringBefore(" • "),
+                    activeProviderLabel = if (usedOpenRouter && res.usedFallback) "OpenRouter (Backup)" else res.providerLabel.substringBefore(" • "),
                     selectedModelLabel = res.providerLabel.substringAfter(" • ", cfg.geminiModelName),
-                    lastError = null
+                    geminiStatus = if (res.usedFallback) ProviderConnectionStatus.ERROR else if (!usedOpenRouter) ProviderConnectionStatus.CONNECTED else _usageStats.value.geminiStatus,
+                    openRouterStatus = if (usedOpenRouter) ProviderConnectionStatus.CONNECTED else _usageStats.value.openRouterStatus,
+                    lastError = if (res.usedFallback) res.fallbackReason else null
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -1230,14 +1249,21 @@ class BuilderViewModel(
     ) {
         viewModelScope.launch {
             routerConfigStore.saveConfig(config, newApiKey, newOpenRouterKey)
+            val effectiveType = AiProviderFactory.resolveEffectiveProviderType(config)
             _usageStats.value = _usageStats.value.copy(
-                selectedModelLabel = when (config.providerType) {
+                activeProviderLabel = when (effectiveType) {
+                    com.example.data.model.AiProviderType.FIREBASE_GEMINI -> "Gemini (Primary)"
+                    com.example.data.model.AiProviderType.OPENROUTER -> "OpenRouter API"
+                    com.example.data.model.AiProviderType.CUSTOM_ROUTER -> "Custom Router"
+                },
+                selectedModelLabel = when (effectiveType) {
                     com.example.data.model.AiProviderType.FIREBASE_GEMINI -> config.geminiModelName
                     com.example.data.model.AiProviderType.OPENROUTER -> AiProviderFactory.resolveOpenRouterModel(config)
                     com.example.data.model.AiProviderType.CUSTOM_ROUTER -> config.modelName
-                }
+                },
+                lastError = null
             )
-            _snackbarMessage.value = "Saved AI provider settings."
+            _snackbarMessage.value = "Saved AI provider settings (${effectiveType.label})."
         }
     }
 
@@ -1339,7 +1365,11 @@ class BuilderViewModel(
         viewModelScope.launch {
             try {
                 val key = if (!draftApiKey.isNullOrBlank()) draftApiKey else routerConfigStore.getRouterKey()
-                val provider = AiProviderFactory.create(config, key, routerConfigStore.getOpenRouterKey())
+                val provider = if (config.providerType == com.example.data.model.AiProviderType.CUSTOM_ROUTER) {
+                    AiProviderFactory.createCustomRouterOnly(config, key)
+                } else {
+                    AiProviderFactory.create(config, key, routerConfigStore.getOpenRouterKey())
+                }
                 val res = provider.generateTextStream(
                     systemPrompt = "Reply with a single short sentence confirming connectivity.",
                     userPrompt = "Ping",

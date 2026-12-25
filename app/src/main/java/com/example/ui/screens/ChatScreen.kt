@@ -122,7 +122,9 @@ fun ChatScreen(
     normalChatMessages: List<ChatMessage> = emptyList(),
     isNormalChatTyping: Boolean = false,
     editedImages: Map<String, android.graphics.Bitmap> = emptyMap(),
-    onSaveEditedImage: (java.io.OutputStream, android.graphics.Bitmap) -> Unit = { _, _ -> }
+    onSaveEditedImage: (java.io.OutputStream, android.graphics.Bitmap) -> Unit = { _, _ -> },
+    onRetryNormalChat: () -> Unit = {},
+    onOpenApiSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -194,7 +196,16 @@ fun ChatScreen(
                             }
                         } else null,
                         showSendToLab = msg.roleEnum == MessageRole.ASSISTANT && selectedProjectType == ProjectType.WEB && hasProjectHtml,
-                        onSendToHtmlLab = onSendToHtmlLab
+                        onSendToHtmlLab = onSendToHtmlLab,
+                        onRetry = if (msg.roleEnum == MessageRole.SYSTEM && selectedProjectType == null && !isNormalChatTyping) onRetryNormalChat else null,
+                        onOpenApiSettings = if (msg.roleEnum == MessageRole.SYSTEM && (
+                                msg.content.contains("Router", ignoreCase = true) ||
+                                msg.content.contains("API", ignoreCase = true) ||
+                                msg.content.contains("App Check", ignoreCase = true) ||
+                                msg.content.contains("key", ignoreCase = true) ||
+                                msg.content.contains("configured", ignoreCase = true)
+                            )
+                        ) onOpenApiSettings else null
                     )
                 }
             }
@@ -548,7 +559,9 @@ private fun ChatBubble(
     editedBitmap: android.graphics.Bitmap? = null,
     onSaveEditedBitmap: (() -> Unit)? = null,
     showSendToLab: Boolean = false,
-    onSendToHtmlLab: () -> Unit = {}
+    onSendToHtmlLab: () -> Unit = {},
+    onRetry: (() -> Unit)? = null,
+    onOpenApiSettings: (() -> Unit)? = null
 ) {
     val isUser = message.roleEnum == MessageRole.USER
     val isSystem = message.roleEnum == MessageRole.SYSTEM
@@ -672,6 +685,47 @@ private fun ChatBubble(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
+                    }
+                }
+                if (onRetry != null || onOpenApiSettings != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onRetry != null) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = CanvasWhite,
+                                modifier = Modifier
+                                    .border(1.dp, BorderHairline, RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onRetry)
+                                    .testTag("chat_retry_button")
+                            ) {
+                                Text(
+                                    text = "Retry",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BrandViolet,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        if (onOpenApiSettings != null) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = CanvasWhite,
+                                modifier = Modifier
+                                    .border(1.dp, BorderHairline, RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onOpenApiSettings)
+                                    .testTag("chat_open_api_settings_button")
+                            ) {
+                                Text(
+                                    text = "API Settings",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BrandBlue,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

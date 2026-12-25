@@ -687,11 +687,35 @@ object AiProviderFactory {
         return fromVault.takeIf { !OpenRouterEnvConfig.isPlaceholder(it) }
     }
 
-    fun resolveOpenRouterModel(config: CustomRouterConfig): String =
-        config.openRouterModelName.trim().ifBlank { OpenRouterEnvConfig.envModel }
+    fun resolveOpenRouterModel(config: CustomRouterConfig): String {
+        val candidate = config.openRouterModelName.trim()
+        return if (OpenRouterEnvConfig.isInvalidModelId(candidate)) {
+            OpenRouterEnvConfig.envModel
+        } else {
+            candidate
+        }
+    }
 
-    fun resolveOpenRouterBaseUrl(config: CustomRouterConfig): String =
-        config.openRouterBaseUrl.trim().ifBlank { OpenRouterEnvConfig.envBaseUrl }
+    fun resolveOpenRouterBaseUrl(config: CustomRouterConfig): String {
+        val candidate = config.openRouterBaseUrl.trim()
+        return if (candidate.isBlank() || !candidate.contains("://")) {
+            OpenRouterEnvConfig.envBaseUrl
+        } else {
+            candidate
+        }
+    }
+
+    /**
+     * Never routes chat or code generation into an unconfigured Custom API Router (empty Base URL).
+     * Automatically resolves back to the configured Gemini Primary (+ OpenRouter backup) provider.
+     */
+    fun resolveEffectiveProviderType(config: CustomRouterConfig): AiProviderType {
+        return if (config.providerType == AiProviderType.CUSTOM_ROUTER && config.baseUrl.isBlank()) {
+            AiProviderType.FIREBASE_GEMINI
+        } else {
+            config.providerType
+        }
+    }
 
     fun createGeminiOnly(modelId: String): AiProvider =
         FirebaseGeminiProvider(preferredModelId = modelId.ifBlank { "gemini-4-hydrogen" })
@@ -704,6 +728,9 @@ object AiProviderFactory {
             timeoutSeconds = config.timeoutSeconds.coerceIn(20, 120),
             maxRetries = config.maxRetries.coerceIn(0, 2)
         )
+
+    fun createCustomRouterOnly(config: CustomRouterConfig, routerApiKey: String?): AiProvider =
+        CustomRouterProvider(config, routerApiKey)
 
     fun createForModelId(
         modelId: String,
@@ -727,7 +754,7 @@ object AiProviderFactory {
         } else {
             OpenRouterProvider(
                 apiKey = resolveOpenRouterApiKey(vaultOpenRouterKey),
-                modelName = clean.ifBlank { resolveOpenRouterModel(config) },
+                modelName = if (OpenRouterEnvConfig.isInvalidModelId(clean)) resolveOpenRouterModel(config) else clean,
                 baseUrl = resolveOpenRouterBaseUrl(config),
                 timeoutSeconds = config.timeoutSeconds.coerceIn(20, 120),
                 maxRetries = config.maxRetries.coerceIn(0, 2)
@@ -742,7 +769,7 @@ object AiProviderFactory {
         allowSendingAttachmentsToBackup: Boolean = false,
         onFallbackTriggered: (String, String, String) -> Unit = { _, _, _ -> }
     ): AiProvider {
-        return when (config.providerType) {
+        return when (resolveEffectiveProviderType(config)) {
             AiProviderType.FIREBASE_GEMINI -> {
                 val primary = createGeminiOnly(config.geminiModelName)
                 val openRouterKey = resolveOpenRouterApiKey(vaultOpenRouterKey)

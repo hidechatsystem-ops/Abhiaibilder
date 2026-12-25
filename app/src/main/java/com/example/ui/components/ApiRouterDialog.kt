@@ -176,6 +176,11 @@ fun ApiRouterDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
+                        Text(
+                            text = "Gemini App Check: ${com.example.AppCheckStatus.snapshot.providerMode} (init=${com.example.AppCheckStatus.snapshot.initialized})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkMuted
+                        )
                         if (!usageStats.lastError.isNullOrBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -188,6 +193,28 @@ fun ApiRouterDialog(
                                     color = RoseError,
                                     modifier = Modifier.padding(8.dp)
                                 )
+                            }
+                        }
+                        if (OpenRouterEnvConfig.hasInvalidEnvModel) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = AmberSoft,
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("openrouter_model_warning_banner")
+                            ) {
+                                Text(
+                                    text = "OPENROUTER_MODEL Secret contains a URL (${OpenRouterEnvConfig.rawEnvModel}). Using safe default '${OpenRouterEnvConfig.DEFAULT_MODEL}' until updated.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AmberWarning,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+                        if (providerType != AiProviderType.FIREBASE_GEMINI) {
+                            TextButton(
+                                onClick = { providerType = AiProviderType.FIREBASE_GEMINI },
+                                modifier = Modifier.testTag("reset_to_gemini_button")
+                            ) {
+                                Text("Use Gemini Primary (Recommended)")
                             }
                         }
                     }
@@ -393,6 +420,20 @@ fun ApiRouterDialog(
                         }
 
                         if (providerType == AiProviderType.CUSTOM_ROUTER) {
+                            if (baseUrl.isBlank() || modelName.isBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = AmberSoft,
+                                    modifier = Modifier.fillMaxWidth().testTag("custom_router_missing_warning")
+                                ) {
+                                    Text(
+                                        text = "Optional: enter a real HTTPS endpoint URL and Model ID to use a custom router, or choose Gemini Primary / OpenRouter above.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmberWarning,
+                                        modifier = Modifier.padding(8.dp)
+                                    )
+                                }
+                            }
                             OutlinedTextField(
                                 value = baseUrl,
                                 onValueChange = { baseUrl = it },
@@ -514,7 +555,10 @@ fun ApiRouterDialog(
             }
         },
         confirmButton = {
+            val customRouterIncomplete = providerType == AiProviderType.CUSTOM_ROUTER &&
+                (baseUrl.isBlank() || modelName.isBlank())
             Button(
+                enabled = !customRouterIncomplete,
                 onClick = {
                     onSave(
                         draftConfig(),
