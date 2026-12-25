@@ -1,0 +1,62 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK platform
+        run: |
+          SDK=/usr/local/lib/android/sdk
+          echo "ANDROID_HOME=$SDK" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
+          SM=$(ls -d $SDK/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          yes | $SM --licenses > /dev/null || true
+          $SM "platforms;android-37" || $SM --list | grep -i "platforms;android" | tail -5
+
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Restore Firebase config and signing key
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > debug.keystore
+          cp -n .env.example .env || true
+
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace --no-configuration-cache
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: app-debug
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Prepare APK file
+        run: cp app/build/outputs/apk/debug/*.apk AbhiAIBuilder.apk
+
+      - name: Publish APK as direct download (no zip)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: Latest APK
+          body: "Direct APK download. Tap AbhiAIBuilder.apk below to download and install."
+          make_latest: true
+          files: AbhiAIBuilder.apk
