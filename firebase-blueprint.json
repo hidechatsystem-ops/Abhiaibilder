@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile synced from Firebase Google Sign-In.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Google account display name." },
+        "email": { "type": "string", "description": "Verified email address (PII, owner-only)." },
+        "photoURL": { "type": "string", "description": "Optional Google profile photo URL." },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "DELETING"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "lastLoginAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "displayName", "email", "accountStatus", "createdAt", "lastLoginAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "An AI-generated app project owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Display name of the project (1-80 chars)." },
+        "description": { "type": "string", "description": "Short summary of the app being built." },
+        "framework": { "type": "string", "enum": ["HTML_JS", "REACT_WEB", "FLUTTER_DART", "NODE_API", "PYTHON_APP"] },
+        "status": { "type": "string", "enum": ["DRAFT", "BUILDING", "READY", "NEEDS_KEYS", "ERROR"] },
+        "versionNumber": { "type": "integer", "description": "Current snapshot version number." },
+        "fileCount": { "type": "integer", "description": "Number of generated source files." },
+        "requiredEnvKeys": { "type": "array", "description": "List of env key names needed by this project (max 25)." },
+        "setupGuide": { "type": "string", "description": "Markdown environment and run guide." },
+        "lastSummary": { "type": "string", "description": "Latest AI agent summary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "description", "framework", "status", "versionNumber", "fileCount", "requiredEnvKeys", "setupGuide", "lastSummary", "createdAt", "updatedAt"]
+    },
+    "ProjectFile": {
+      "title": "ProjectFile",
+      "description": "A source file belonging to a project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "path": { "type": "string", "description": "Relative file path inside the project." },
+        "language": { "type": "string" },
+        "content": { "type": "string", "description": "Complete source code text (never includes real API secrets)." },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "projectId", "path", "language", "content", "version", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Conversation message in a project context.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "role": { "type": "string", "enum": ["USER", "ASSISTANT", "SYSTEM"] },
+        "content": { "type": "string" },
+        "attachmentNames": { "type": "array" },
+        "agentSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "projectId", "role", "content", "attachmentNames", "createdAt"]
+    },
+    "ProjectVersion": {
+      "title": "ProjectVersion",
+      "description": "Saved version metadata for a project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "versionNumber": { "type": "integer" },
+        "summary": { "type": "string" },
+        "filePaths": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "projectId", "versionNumber", "summary", "filePaths", "createdAt"]
+    },
+    "EnvKeyMetadata": {
+      "title": "EnvKeyMetadata",
+      "description": "Non-secret environment variable metadata. Secret values are encrypted on-device and never uploaded.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "keyName": { "type": "string" },
+        "description": { "type": "string" },
+        "placeholder": { "type": "string" },
+        "required": { "type": "boolean" },
+        "configured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "projectId", "keyName", "description", "placeholder", "required", "configured", "createdAt", "updatedAt"]
+    },
+    "AgentTraceStep": {
+      "title": "AgentTraceStep",
+      "description": "Live execution trace step recorded during an AI agent run.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "runId": { "type": "string" },
+        "stepIndex": { "type": "integer" },
+        "phase": { "type": "string" },
+        "title": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "RUNNING", "PAUSED", "COMPLETED", "FAILED", "CANCELLED"] },
+        "detail": { "type": "string" },
+        "startedAtMs": { "type": "integer" },
+        "finishedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "projectId", "runId", "stepIndex", "phase", "title", "status", "detail", "startedAtMs", "finishedAtMs", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "Project" },
+      "description": "User-owned generated app projects."
+    },
+    "/users/{userId}/projects/{projectId}/files/{fileId}": {
+      "schema": { "$ref": "ProjectFile" },
+      "description": "Current source files for a project."
+    },
+    "/users/{userId}/projects/{projectId}/messages/{messageId}": {
+      "schema": { "$ref": "ChatMessage" },
+      "description": "Multi-turn chat context messages for a project."
+    },
+    "/users/{userId}/projects/{projectId}/versions/{versionId}": {
+      "schema": { "$ref": "ProjectVersion" },
+      "description": "Snapshot version history metadata."
+    },
+    "/users/{userId}/projects/{projectId}/versions/{versionId}/files/{fileId}": {
+      "schema": { "$ref": "ProjectFile" },
+      "description": "Archived source files for a project version."
+    },
+    "/users/{userId}/projects/{projectId}/envKeys/{envKeyId}": {
+      "schema": { "$ref": "EnvKeyMetadata" },
+      "description": "Non-secret environment key metadata (values stored encrypted locally)."
+    },
+    "/users/{userId}/projects/{projectId}/traces/{traceId}": {
+      "schema": { "$ref": "AgentTraceStep" },
+      "description": "Real-time AI agent execution trace logs."
+    }
+  }
+}

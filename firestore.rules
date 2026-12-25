@@ -1,0 +1,255 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringListBounded(list, maxSize) {
+      return list is list && list.size() <= maxSize && (list.size() == 0 || list[0] is string);
+    }
+
+    function isValidFramework(fw) {
+      return fw in ['HTML_JS', 'REACT_WEB', 'ANDROID_COMPOSE', 'FLUTTER_DART', 'NODE_API', 'PYTHON_APP'];
+    }
+
+    function isValidProjectType(pt) {
+      return pt in ['android', 'web'];
+    }
+
+    function isValidProjectStatus(st) {
+      return st in ['DRAFT', 'BUILDING', 'READY', 'NEEDS_KEYS', 'ERROR'];
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.description is string && data.description.size() <= 500 &&
+        (!('projectType' in data) || isValidProjectType(data.projectType)) &&
+        isValidFramework(data.framework) &&
+        isValidProjectStatus(data.status) &&
+        data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 10000 &&
+        data.fileCount is int && data.fileCount >= 0 && data.fileCount <= 500 &&
+        isStringListBounded(data.requiredEnvKeys, 25) &&
+        data.setupGuide is string && data.setupGuide.size() <= 8000 &&
+        data.lastSummary is string && data.lastSummary.size() <= 2000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProjectFile(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+        data.projectId is string && data.projectId == projectId &&
+        data.path is string && data.path.size() >= 1 && data.path.size() <= 200 &&
+        data.language is string && data.language.size() >= 1 && data.language.size() <= 40 &&
+        data.content is string && data.content.size() <= 250000 &&
+        data.version is int && data.version >= 1 && data.version <= 10000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+        data.projectId is string && data.projectId == projectId &&
+        data.role in ['USER', 'ASSISTANT', 'SYSTEM'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 30000 &&
+        isStringListBounded(data.attachmentNames, 10) &&
+        (!('agentSummary' in data) || (data.agentSummary is string && data.agentSummary.size() <= 2000)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidProjectVersion(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+        data.projectId is string && data.projectId == projectId &&
+        data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 10000 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        isStringListBounded(data.filePaths, 60) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidEnvKeyMetadata(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+        data.projectId is string && data.projectId == projectId &&
+        data.keyName is string && data.keyName.size() >= 1 && data.keyName.size() <= 80 && data.keyName.matches('^[A-Z0-9_]+$') &&
+        data.description is string && data.description.size() <= 300 &&
+        data.placeholder is string && data.placeholder.size() <= 200 &&
+        data.required is bool &&
+        data.configured is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTraceStep(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+        data.projectId is string && data.projectId == projectId &&
+        data.runId is string && data.runId.size() >= 1 && data.runId.size() <= 128 &&
+        data.stepIndex is int && data.stepIndex >= 0 && data.stepIndex <= 30 &&
+        data.phase is string && data.phase.size() >= 1 && data.phase.size() <= 60 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.status in ['PENDING', 'RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'] &&
+        data.detail is string && data.detail.size() <= 4000 &&
+        data.startedAtMs is int && data.startedAtMs >= 0 &&
+        data.finishedAtMs is int && data.finishedAtMs >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.uid is string && data.uid == userId &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.email is string && data.email.size() <= 200 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
+        data.accountStatus in ['ACTIVE', 'DELETING'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.lastLoginAt is timestamp && data.lastLoginAt <= request.time;
+    }
+
+    match /users/{userId} {
+      // Strictly isolate user PII: no listing/enumeration, owner-only read/write.
+      allow list: if false;
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['uid', 'displayName', 'email', 'accountStatus', 'createdAt', 'lastLoginAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'accountStatus', 'createdAt', 'lastLoginAt']) &&
+        isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'accountStatus', 'lastLoginAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow create: if isOwner(userId) &&
+        isValidId(projectId) &&
+        incoming().keys().hasAll(['userId', 'name', 'description', 'framework', 'status', 'versionNumber', 'fileCount', 'requiredEnvKeys', 'setupGuide', 'lastSummary', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'description', 'projectType', 'framework', 'status', 'versionNumber', 'fileCount', 'requiredEnvKeys', 'setupGuide', 'lastSummary', 'createdAt', 'updatedAt']) &&
+        isValidProject(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(projectId) &&
+        isValidProject(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'projectType', 'framework', 'status', 'versionNumber', 'fileCount', 'requiredEnvKeys', 'setupGuide', 'lastSummary', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(projectId);
+
+      match /files/{fileId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(fileId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(fileId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'path', 'language', 'content', 'version', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'path', 'language', 'content', 'version', 'createdAt', 'updatedAt']) &&
+          isValidProjectFile(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(fileId) &&
+          isValidProjectFile(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['path', 'language', 'content', 'version', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(fileId);
+      }
+
+      match /messages/{messageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(messageId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(messageId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'role', 'content', 'attachmentNames', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'role', 'content', 'attachmentNames', 'agentSummary', 'createdAt']) &&
+          isValidChatMessage(incoming(), userId, projectId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(messageId);
+      }
+
+      match /versions/{versionId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(versionId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(versionId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'versionNumber', 'summary', 'filePaths', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'versionNumber', 'summary', 'filePaths', 'createdAt']) &&
+          isValidProjectVersion(incoming(), userId, projectId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(versionId);
+
+        match /files/{fileId} {
+          allow list: if isOwner(userId);
+          allow get: if isOwner(userId) && isValidId(projectId) && isValidId(versionId) && isValidId(fileId);
+          allow create: if isOwner(userId) &&
+            isValidId(projectId) && isValidId(versionId) && isValidId(fileId) &&
+            incoming().keys().hasAll(['userId', 'projectId', 'path', 'language', 'content', 'version', 'createdAt', 'updatedAt']) &&
+            incoming().keys().hasOnly(['userId', 'projectId', 'path', 'language', 'content', 'version', 'createdAt', 'updatedAt']) &&
+            isValidProjectFile(incoming(), userId, projectId);
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(versionId) && isValidId(fileId);
+        }
+      }
+
+      match /envKeys/{envKeyId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(envKeyId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(envKeyId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'keyName', 'description', 'placeholder', 'required', 'configured', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'keyName', 'description', 'placeholder', 'required', 'configured', 'createdAt', 'updatedAt']) &&
+          isValidEnvKeyMetadata(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(envKeyId) &&
+          isValidEnvKeyMetadata(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().keyName == existing().keyName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'placeholder', 'required', 'configured', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(envKeyId);
+      }
+
+      match /traces/{traceId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(traceId);
+        allow create: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(traceId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'runId', 'stepIndex', 'phase', 'title', 'status', 'detail', 'startedAtMs', 'finishedAtMs', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'runId', 'stepIndex', 'phase', 'title', 'status', 'detail', 'startedAtMs', 'finishedAtMs', 'createdAt', 'updatedAt']) &&
+          isValidTraceStep(incoming(), userId, projectId);
+        allow update: if isOwner(userId) &&
+          isValidId(projectId) && isValidId(traceId) &&
+          isValidTraceStep(incoming(), userId, projectId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().runId == existing().runId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['stepIndex', 'phase', 'title', 'status', 'detail', 'startedAtMs', 'finishedAtMs', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(traceId);
+      }
+    }
+  }
+}

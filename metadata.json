@@ -1,0 +1,6 @@
+{
+  "name": "ABHI AI Builder",
+  "description": "AI Agent App Creator with live trace, code editor, mobile preview, secure env keys, and ZIP export",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
